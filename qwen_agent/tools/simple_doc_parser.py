@@ -56,6 +56,17 @@ class DocParserError(Exception):
 PARAGRAPH_SPLIT_SYMBOL = '\n'
 
 
+def _format_office_table(rows) -> str:
+    table = []
+    for row in rows:
+        cells = []
+        for cell in row.cells:
+            text = ' '.join(cell.text.splitlines())
+            cells.append(text.replace('\\', '\\\\').replace('|', '\\|'))
+        table.append('|' + '|'.join(cells) + '|')
+    return '\n'.join(table)
+
+
 def parse_word(docx_path: str, extract_image: bool = False):
     if extract_image:
         raise ValueError('Currently, extracting images is not supported!')
@@ -67,11 +78,7 @@ def parse_word(docx_path: str, extract_image: bool = False):
     for para in doc.paragraphs:
         content.append({'text': para.text})
     for table in doc.tables:
-        tbl = []
-        for row in table.rows:
-            tbl.append('|' + '|'.join([cell.text for cell in row.cells]) + '|')
-        tbl = '\n'.join(tbl)
-        content.append({'table': tbl})
+        content.append({'table': _format_office_table(table.rows)})
 
     # Due to the pages in Word are not fixed, the entire document is returned as one page
     return [{'page_num': 1, 'content': content}]
@@ -104,11 +111,7 @@ def parse_ppt(path: str, extract_image: bool = False):
                         page['content'].append({'text': paragraph_text})
 
             if shape.has_table:
-                tbl = []
-                for row_number, row in enumerate(shape.table.rows):
-                    tbl.append('|' + '|'.join([cell.text for cell in row.cells]) + '|')
-                tbl = '\n'.join(tbl)
-                page['content'].append({'table': tbl})
+                page['content'].append({'table': _format_office_table(shape.table.rows)})
         doc.append(page)
     return doc
 
