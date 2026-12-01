@@ -58,10 +58,9 @@ class HumanSimulator(Agent):
         *_, respones = self._call_llm(messages=messages)
         rng = random.Random(kwargs.get('seed', 42))
         try:
-            text = rng.choice(json.loads(respones[-1].content))
-            if (not isinstance(text, str)) or (not text):
-                text = STOP
-            respones[-1].content = text
-        except json.decoder.JSONDecodeError:
-            respones[-1].content = STOP
+            questions = json.loads(respones[-1].content)
+        except (TypeError, json.JSONDecodeError):
+            questions = []
+        text = rng.choice(questions) if isinstance(questions, list) and questions else STOP
+        respones[-1].content = text if isinstance(text, str) and text else STOP
         yield respones
