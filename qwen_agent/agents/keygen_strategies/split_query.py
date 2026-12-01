@@ -90,11 +90,13 @@ Result:
         )
 
     def _run(self, messages: List[Message], lang: str = 'en', **kwargs) -> Iterator[List[Message]]:
-        for last in super()._run(messages=messages, lang=lang, **kwargs):
-            continue
-        extracted_content = last[-1].content.strip()
+        last = []
+        for batch in super()._run(messages=messages, lang=lang, **kwargs):
+            if batch:
+                last = batch
+        extracted_content = last[-1].content.strip() if last else ''
         logger.info(f'Extracted info from query: {extracted_content}')
-        if extracted_content.endswith('}') or extracted_content.endswith('```'):
+        if not extracted_content or extracted_content.endswith('}') or extracted_content.endswith('```'):
             yield [Message(role=ASSISTANT, content=extracted_content)]
         else:
             try:
