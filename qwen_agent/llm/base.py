@@ -219,8 +219,12 @@ class BaseChatModel(ABC):
 
         if self.use_raw_api:
             logger.debug('`use_raw_api` takes effect.')
-            assert stream and (not delta_stream), '`use_raw_api` only support full stream!!!'
-            return self.raw_chat(messages=messages, functions=functions, stream=stream, generate_cfg=generate_cfg)
+            assert not delta_stream, '`use_raw_api` does not support `delta_stream=True`'
+            output = self.raw_chat(messages=messages, functions=functions, stream=True, generate_cfg=generate_cfg)
+            if stream:
+                return output
+            *_, last = output
+            return last
 
         if not fncall_mode:
             for k in ['parallel_function_calls', 'function_choice', 'thought_in_content']:
@@ -413,8 +417,20 @@ class BaseChatModel(ABC):
     ) -> Union[List[Message], List[Dict], Iterator[List[Message]], Iterator[List[Dict]]]:
         if functions and functions[0].get('type') != 'function':
             functions = [{'type': 'function', 'function': f} for f in functions]
+        generate_cfg = copy.deepcopy(generate_cfg or {})
+        # Map Qwen-Agent's function-calling options onto the native tool-calling parameters.
+        # They are not API parameters and must not be sent as they are.
+        fn_choice = generate_cfg.pop('function_choice', None)
+        parallel_function_calls = generate_cfg.pop('parallel_function_calls', None)
+        generate_cfg.pop('thought_in_content', None)
         if functions:
             generate_cfg['tools'] = functions
+            if fn_choice in ('auto', 'none'):
+                generate_cfg['tool_choice'] = fn_choice
+            elif fn_choice:
+                generate_cfg['tool_choice'] = {'type': 'function', 'function': {'name': fn_choice}}
+            if parallel_function_calls is not None:
+                generate_cfg['parallel_tool_calls'] = parallel_function_calls
         if stream:
             return self._chat_stream(messages=messages, delta_stream=False, generate_cfg=generate_cfg)
 
