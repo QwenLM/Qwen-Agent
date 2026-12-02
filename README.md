@@ -76,6 +76,9 @@ model service using the open-source Qwen models.
 
 - If you choose to use the model service offered by DashScope, please ensure that you set the environment
 variable `DASHSCOPE_API_KEY` to your unique DashScope API key.
+Qwen-Agent calls the DashScope 1.x API surface (`dashscope.Generation`), which dashscope 2.x keeps available through its built-in `legacy_1x` compatibility layer, so the `dashscope>=1.11.0` requirement resolves to 2.x without code changes.
+Verified against dashscope 2.1.4 with real API calls via `get_chat_model(model_type='qwen_dashscope')`: the default raw-API streaming path and the `use_raw_api=False` non-streaming/streaming paths all pass.
+See the [dashscope SDK repository](https://github.com/dashscope/dashscope-sdk-python) and its [1.x migration guide](https://dashscope.github.io/dashscope-sdk-python/migration/).
 
 - Alternatively, if you prefer to deploy and use your own model service, please follow the instructions provided in the README of Qwen2 for deploying an OpenAI-compatible API service.
 Specifically, consult the [vLLM](https://github.com/QwenLM/Qwen2?tab=readme-ov-file#vllm) section for high-throughput GPU deployment or the [Ollama](https://github.com/QwenLM/Qwen2?tab=readme-ov-file#ollama) section for local CPU (+GPU) deployment.

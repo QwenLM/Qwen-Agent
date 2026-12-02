@@ -71,6 +71,9 @@ pip install -e ./"[gui,rag,code_interpreter,mcp]"
 Qwen-Agent支持接入阿里云[DashScope](https://help.aliyun.com/zh/dashscope/developer-reference/quick-start)服务提供的Qwen模型服务，也支持通过OpenAI API方式接入开源的Qwen模型服务。
 
 - 如果希望接入DashScope提供的模型服务，只需配置相应的环境变量`DASHSCOPE_API_KEY`为您的DashScope API Key。
+Qwen-Agent调用的是DashScope 1.x API面（`dashscope.Generation`），dashscope 2.x通过内置`legacy_1x`兼容层保留了该API面，因此`dashscope>=1.11.0`依赖声明会直接解析到2.x，无需代码改动。
+已在dashscope 2.1.4上通过`get_chat_model(model_type='qwen_dashscope')`完成真实调用验证：默认raw API流式路径与`use_raw_api=False`的非流式/流式路径全部通过。
+参见[dashscope SDK仓库](https://github.com/dashscope/dashscope-sdk-python)与[1.x迁移指南](https://dashscope.github.io/dashscope-sdk-python/zh/migration/)。
 
 - 或者，如果您希望部署并使用您自己的模型服务，请按照Qwen2的README中提供的指导进行操作，以部署一个兼容OpenAI接口协议的API服务。
 具体来说，请参阅[vLLM](https://github.com/QwenLM/Qwen2?tab=readme-ov-file#vllm)一节了解高并发的GPU部署方式，或者查看[Ollama](https://github.com/QwenLM/Qwen2?tab=readme-ov-file#ollama)一节了解本地CPU（+GPU）部署。
