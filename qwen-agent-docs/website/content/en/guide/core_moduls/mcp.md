@@ -129,6 +129,27 @@ WebUI(
  ).run()
 ```
 
+### 2.3 Connecting a Remote MCP Server (Streamable HTTP)
+
+Sections 2.1–2.2 configure servers that are launched locally as child processes (`command` + `args`). Remote MCP servers that speak Streamable HTTP are configured the same way, but with a `url` instead:
+
+```json
+{
+  "mcpServers": {
+    "qianyuan-guard": {
+      "url": "https://qianyuan.ltd/mcp",
+      "headers": {
+        "Authorization": "Bearer <YOUR_TOKEN>"
+      }
+    }
+  }
+}
+```
+
+The dictionary is passed to `function_list` exactly as in section 2.2; Qwen-Agent connects over HTTP and exposes the server's tools without any local runtime.
+
+> **Example server**: `qianyuan-guard` is a public MCP endpoint that returns known root causes and fix patches for recurring engineering failures (tool-call loops, stream/JSON handling, connector auth), which is useful for agents that need to recover from a failed tool call instead of retrying blindly. A free starter token (15 calls / 30 days, no email) can be obtained with `curl -fsSL https://qianyuan.ltd/install.sh | bash`; the corresponding MIT-licensed thin client with local secret redaction is at https://github.com/alvinxiao2/qianyuan-guard.
+
 ---
 
 ## 3. Example Use Cases
