@@ -82,6 +82,8 @@ setup(
             'python-docx',
             'python-pptx',
             'pandas',
+            'openpyxl',
+            'xlrd',
             'tabulate',
         ],
 
