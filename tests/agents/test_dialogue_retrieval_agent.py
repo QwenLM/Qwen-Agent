@@ -13,7 +13,8 @@
 # limitations under the License.
 import datetime
 import types
-from unittest.mock import patch
+
+import pytest
 
 from qwen_agent.agents import DialogueRetrievalAgent
 from qwen_agent.agents import dialogue_retrieval_agent as dialogue_module
@@ -58,14 +59,15 @@ def conversation(marker):
     ]
 
 
-def test_independent_same_second_runs_keep_their_own_history(tmp_path, monkeypatch):
+@pytest.mark.parametrize('session_id', ['', 's1'])
+def test_independent_same_second_runs_keep_their_own_history(tmp_path, monkeypatch, session_id):
     """Two same-second runs must not share one history file (issue #985).
 
     The history filename used a second-resolution timestamp only, so two
-    independent runs with the default ``session_id`` starting in the same
-    second wrote to — and cached their documents under — the same path. The
-    document cache then served the first conversation's history to the
-    second run's model prompt.
+    independent runs starting in the same second wrote to — and cached their
+    documents under — the same path, both with the default empty
+    ``session_id`` and with an explicit one. The document cache then served
+    the first conversation's history to the second run's model prompt.
     """
     monkeypatch.setattr(dialogue_module, 'datetime', types.SimpleNamespace(datetime=FixedClock))
     monkeypatch.setattr(dialogue_module, 'DEFAULT_WORKSPACE', str(tmp_path))
@@ -74,22 +76,23 @@ def test_independent_same_second_runs_keep_their_own_history(tmp_path, monkeypat
     agent_a = DialogueRetrievalAgent(llm=model_a)
     agent_b = DialogueRetrievalAgent(llm=model_b)
 
-    list(agent_a.run(conversation('A_ONLY')))
-    list(agent_b.run(conversation('B_ONLY')))
+    list(agent_a.run(conversation('A_ONLY'), session_id=session_id))
+    list(agent_b.run(conversation('B_ONLY'), session_id=session_id))
 
     assert 'B_ONLY' in model_b.knowledge_prompt
     assert 'A_ONLY' not in model_b.knowledge_prompt
 
 
-def test_same_second_runs_write_distinct_history_files(tmp_path, monkeypatch):
+@pytest.mark.parametrize('session_id', ['', 's1'])
+def test_same_second_runs_write_distinct_history_files(tmp_path, monkeypatch, session_id):
     """Same-second runs must write distinct history file paths."""
     monkeypatch.setattr(dialogue_module, 'datetime', types.SimpleNamespace(datetime=FixedClock))
     monkeypatch.setattr(dialogue_module, 'DEFAULT_WORKSPACE', str(tmp_path))
 
     agent_a = DialogueRetrievalAgent(llm=RecordingModel())
     agent_b = DialogueRetrievalAgent(llm=RecordingModel())
-    list(agent_a.run(conversation('A')))
-    list(agent_b.run(conversation('B')))
+    list(agent_a.run(conversation('A'), session_id=session_id))
+    list(agent_b.run(conversation('B'), session_id=session_id))
 
     written = [p for p in tmp_path.iterdir() if p.name.startswith('dialogue_history_')]
     assert len(written) == 2
