@@ -16,6 +16,7 @@ import copy
 import json
 import traceback
 from abc import ABC, abstractmethod
+from collections import deque
 from typing import Dict, Iterator, List, Optional, Tuple, Union
 
 from qwen_agent.llm import get_chat_model
@@ -72,7 +73,7 @@ class Agent(ABC):
         """Same as self.run, but with stream=False,
         meaning it returns the complete response directly
         instead of streaming the response incrementally."""
-        *_, last_responses = self.run(messages, **kwargs)
+        last_responses, = deque(self.run(messages, **kwargs), maxlen=1)
         return last_responses
 
     def run(self, messages: List[Union[Dict, Message]],
