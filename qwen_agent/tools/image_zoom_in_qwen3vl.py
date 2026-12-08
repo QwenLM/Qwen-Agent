@@ -19,6 +19,10 @@ from io import BytesIO
 from math import ceil, floor
 from typing import List, Union
 
+import ipaddress
+import socket
+from urllib.parse import urlparse
+
 import requests
 from PIL import Image
 
@@ -140,9 +144,28 @@ class ImageZoomInToolQwen3VL(BaseToolWithFileAccess):
                 image_arg = image_arg[len('file://'):]
 
             if image_arg.startswith('http'):
-                response = requests.get(image_arg)
+                # Guards: (1) timeout prevents tool-thread hang on slow/hung
+                # endpoints; (2) streamed download with a hard size cap keeps a
+                # huge response from exhausting memory; (3) private/loopback
+                # hosts are rejected because URLs come from message content and
+                # could otherwise be used to probe internal services.
+                parsed = urlparse(image_arg)
+                _host_ip = ipaddress.ip_address(socket.gethostbyname(parsed.hostname))
+                if not _host_ip.is_global:
+                    raise ValueError(f'Refusing to fetch non-public address {_host_ip}: {image_arg}')
+                response = requests.get(image_arg, timeout=(10, 60), stream=True)
                 response.raise_for_status()
-                image = Image.open(BytesIO(response.content))
+                _MAX_IMAGE_BYTES = 50 * 1024 * 1024
+                chunks = []
+                received = 0
+                for chunk in response.iter_content(chunk_size=1024 * 1024):
+                    received += len(chunk)
+                    if received > _MAX_IMAGE_BYTES:
+                        raise ValueError(f'Image exceeds {_MAX_IMAGE_BYTES // (1024 * 1024)}MB limit: {image_arg}')
+                    chunks.append(chunk)
+                response.close()
+                image = Image.open(BytesIO(b''.join(chunks)))
+                image.load()
             elif os.path.exists(image_arg):
                 image = Image.open(image_arg)
             else:
