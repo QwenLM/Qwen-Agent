@@ -116,17 +116,26 @@ class QwenFnCallPrompt(BaseFnCallPrompt):
                                     **kwargs) -> List[Message]:
         messages = copy.deepcopy(messages)
 
+        # The model output does not always arrive as a single message holding the text:
+        # - A streamed snapshot can be empty, e.g. the first chunk of an OpenAI-compatible stream only carries
+        #   the role and an empty content string.
+        # - With a reasoning model, a streamed snapshot starts with a reasoning-only message whose content is empty,
+        #   and the generated text is in the message after it.
+        # So locate the first and the last message that actually carry content.
+        content_msgs = [msg for msg in messages if any((item.text is None) or item.text for item in msg.content)]
+
         # Prepend a prefix for function_choice:
         if function_choice not in ('auto', 'none'):
-            if messages and messages[0].content:
-                output = messages[0].content[0].text
+            if content_msgs and content_msgs[0].content[0].text is not None:
+                first_item = content_msgs[0].content[0]
+                output = first_item.text
                 if output.lstrip().startswith(FN_ARGS):
                     # Prepend this prefix only if the model correctly completes it
                     output = f'{FN_NAME}: {function_choice}\n' + output
-                messages[0].content[0].text = output
+                first_item.text = output
 
         # Remove ': ' brought by continued generation of function calling
-        last_msg = messages[-1].content
+        last_msg = content_msgs[-1].content if content_msgs else []
         for i in range(len(last_msg)):
             item_type, item_text = last_msg[i].get_type_and_value()
             if item_type == 'text':
@@ -139,12 +148,16 @@ class QwenFnCallPrompt(BaseFnCallPrompt):
         # Convert plaintext responses to function_call responses:
         new_messages = []
         for msg in messages:
-            role, content, extra = msg.role, msg.content, msg.extra
+            role, content, reasoning_content, extra = msg.role, msg.content, msg.reasoning_content, msg.extra
             assert isinstance(content, list)
 
             if role in (SYSTEM, USER):
                 new_messages.append(Message(role=role, content=content, extra=extra))
                 continue
+
+            # Keep the reasoning content, in a separate message placed before the text and function calls
+            if reasoning_content:
+                new_messages.append(Message(role=role, content='', reasoning_content=reasoning_content, extra=extra))
 
             new_content = []
             for item in content:
