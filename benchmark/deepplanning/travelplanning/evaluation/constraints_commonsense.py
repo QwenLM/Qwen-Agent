@@ -556,18 +556,19 @@ def check_last_activity_is_hotel(daily_plans: List[Dict[str, Any]]) -> Tuple[boo
 def check_meal_necessity(daily_plans: List[Dict[str, Any]], meta: Dict[str, Any]) -> Tuple[bool, Optional[str]]:
     """
     Check if daily meal arrangements comply with meal rules.
-    Returns ratio of days with correct meal arrangements (scored per day).
+    All days must satisfy their meal requirements. When two meals are
+    scheduled, the gap between them must be at least 120 minutes.
 
     Rules:
-    1. Non-intercity days: Must arrange 2 meals with gap >= 180 minutes
+    1. Non-intercity days: Must arrange 2 meals
     2. Intercity day arriving at tourist destination (non-org):
-       - Arrive < 10:00: must have 2 meals, gap >= 180 minutes
-       - Arrive 10:00–16:00: at least 1 meal; if 2 meals then gap >= 180 minutes
-       - Arrive > 16:00: 0-1 meal
+       - Arrive < 10:00: must have 2 meals
+       - Arrive 10:00–15:00 (inclusive): at least 1 meal
+       - Arrive > 15:00: 0-1 meal
     3. Intercity day leaving tourist city (non-org):
-       - Leave < 10:00: 0 meals
-       - Leave 10:00–15:00: 0-1 meal
-       - Leave 15:00+: at least 1 meal; if 2 meals then gap >= 180 minutes
+       - Leave < 09:00: 0 meals
+       - Leave 09:00–15:00 (inclusive): 0-1 meal
+       - Leave > 15:00: at least 1 meal
     """
     violations: List[str] = []
     total_days = len(daily_plans)
@@ -650,10 +651,10 @@ def check_meal_necessity(daily_plans: List[Dict[str, Any]], meta: Dict[str, Any]
                 if departure_time is not None:
                     if departure_time < 9:
                         if meal_times:
-                            violations.append(f"D{day_idx}: Departure <10:00, should not arrange any meals")
-                    elif departure_time < 15.0:
+                            violations.append(f"D{day_idx}: Departure <09:00, should not arrange any meals")
+                    elif departure_time <= 15.0:
                         if len(meal_times) > 1:
-                            violations.append(f"D{day_idx}: Departure 10:00-15:00, should not arrange two meals")
+                            violations.append(f"D{day_idx}: Departure 09:00-15:00, should not arrange two meals")
                     else:
                         if not meal_times:
                             violations.append(f"D{day_idx}: Departure >15:00, must arrange at least one meal")
@@ -669,14 +670,14 @@ def check_meal_necessity(daily_plans: List[Dict[str, Any]], meta: Dict[str, Any]
                             violations.append(f"D{day_idx}: Arrival <10:00, must arrange two meals")
                         if len(meal_times) >= 2:
                             _check_two_meal_gap(meal_times, day_idx)
-                    elif arrival_time < 15.0:
+                    elif arrival_time <= 15.0:
                         if not meal_times:
-                            violations.append(f"D{day_idx}: Arrival 10:00-16:00, must arrange at least one meal")
+                            violations.append(f"D{day_idx}: Arrival 10:00-15:00, must arrange at least one meal")
                         if len(meal_times) >= 2:
                             _check_two_meal_gap(meal_times, day_idx)
                     else:
                         if len(meal_times) > 1:
-                            violations.append(f"D{day_idx}: Arrival >16:00, should not arrange two meals")
+                            violations.append(f"D{day_idx}: Arrival >15:00, should not arrange two meals")
             
             current_location = to_city_norm
         else:
