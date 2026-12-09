@@ -28,6 +28,16 @@ from qwen_agent.log import logger
 from qwen_agent.tools.base import BaseTool
 
 
+def _resource_tool_name(name: str, tools: list) -> str:
+    existing_names = {tool.name for tool in tools}
+    candidate = name
+    suffix = 2
+    while candidate in existing_names:
+        candidate = f'{name}_{suffix}'
+        suffix += 1
+    return candidate
+
+
 class MCPManager:
     _instance = None  # Private class variable to store the unique instance
 
@@ -196,6 +206,9 @@ class MCPManager:
                     'required': parameters['required']
                 }
                 register_name = server_name + '-' + tool.name
+                for existing_tool in tools:
+                    if existing_tool.name == register_name and getattr(existing_tool, '_is_resource_tool', False):
+                        existing_tool.name = _resource_tool_name(register_name, tools)
                 agent_tool = self.create_tool_class(register_name=register_name,
                                                     register_client_id=client_id,
                                                     tool_name=tool.name,
@@ -213,7 +226,7 @@ class MCPManager:
                 }
                 """
                 # List resources
-                list_resources_tool_name = server_name + '-' + 'list_resources'
+                list_resources_tool_name = _resource_tool_name(server_name + '-' + 'list_resources', tools)
                 list_resources_params = {'type': 'object', 'properties': {}, 'required': []}
                 list_resources_agent_tool = self.create_tool_class(
                     register_name=list_resources_tool_name,
@@ -223,6 +236,7 @@ class MCPManager:
                     'By invoking it, you can discover the available resources and obtain resource templates, which help clients understand how to construct valid URIs. '
                     'These URI formats will be used as input parameters for the read_resource function. ',
                     tool_parameters=list_resources_params)
+                list_resources_agent_tool._is_resource_tool = True
                 tools.append(list_resources_agent_tool)
 
                 # Read resource
@@ -237,7 +251,7 @@ class MCPManager:
                 except Exception as e:
                     logger.info(f'Failed in listing MCP resource templates: {e}')
 
-                read_resource_tool_name = server_name + '-' + 'read_resource'
+                read_resource_tool_name = _resource_tool_name(server_name + '-' + 'read_resource', tools)
                 read_resource_params = {
                     'type': 'object',
                     'properties': {
@@ -258,6 +272,7 @@ class MCPManager:
                                                                   tool_name='read_resource',
                                                                   tool_desc=tool_desc,
                                                                   tool_parameters=read_resource_params)
+                read_resource_agent_tool._is_resource_tool = True
                 tools.append(read_resource_agent_tool)
 
         return tools
@@ -269,13 +284,15 @@ class MCPManager:
             description = tool_desc
             parameters = tool_parameters
             client_id = register_client_id
+            _is_resource_tool = False
 
             def call(self, params: Union[str, dict], **kwargs) -> str:
                 tool_args = json.loads(params)
                 # Submit coroutine to the event loop and wait for the result
                 manager = MCPManager()
                 client = manager.clients[self.client_id]
-                future = asyncio.run_coroutine_threadsafe(client.execute_function(tool_name, tool_args), manager.loop)
+                future = asyncio.run_coroutine_threadsafe(
+                    client.execute_function(tool_name, tool_args, is_resource=self._is_resource_tool), manager.loop)
                 try:
                     result = future.result()
                     return result
@@ -398,8 +415,13 @@ class MCPClient:
         await new_client.connection_server(self._last_mcp_server_name, self._last_mcp_server)
         return new_client
 
-    async def execute_function(self, tool_name, tool_args: dict):
+    async def execute_function(self, tool_name, tool_args: dict, is_resource: Optional[bool] = None):
         from mcp.types import TextResourceContents
+
+        # Keep direct callers' existing resource-name behavior. Manager-created
+        # tools pass their action explicitly, because native tools may use it too.
+        if is_resource is None:
+            is_resource = tool_name in ('list_resources', 'read_resource')
 
         # Check if session is alive
         try:
@@ -412,14 +434,16 @@ class MCPClient:
                 manager = MCPManager()
                 if self.client_id is not None:
                     manager.clients[self.client_id] = await self.reconnect()
-                    return await manager.clients[self.client_id].execute_function(tool_name, tool_args)
+                    return await manager.clients[self.client_id].execute_function(tool_name,
+                                                                                  tool_args,
+                                                                                  is_resource=is_resource)
                 else:
                     logger.info('Reconnect failed: client_id is None')
                     return 'Session reconnect (client creation) exception: client_id is None'
             except Exception as e3:
                 logger.info(f'Reconnect (client creation) exception type: {type(e3)}, value: {repr(e3)}')
                 return f'Session reconnect (client creation) exception: {e3}'
-        if tool_name == 'list_resources':
+        if is_resource and tool_name == 'list_resources':
             try:
                 list_resources = await self.session.list_resources()
                 if list_resources.resources:
@@ -430,7 +454,7 @@ class MCPClient:
             except Exception as e:
                 logger.info(f'No list resources: {e}')
                 return f'Error: {e}'
-        elif tool_name == 'read_resource':
+        elif is_resource and tool_name == 'read_resource':
             try:
                 uri = tool_args.get('uri')
                 if not uri:
