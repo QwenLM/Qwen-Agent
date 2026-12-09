@@ -10,7 +10,7 @@ import openai
 import pytest
 
 DEEPPLANNING = Path(__file__).resolve().parents[2] / 'benchmark' / 'deepplanning'
-MODELS = ['MiniMax-M3.1-Flash', 'MiniMax-M3']
+MODELS = ['MiniMax-M3.1-Flash', 'MiniMax-M4', 'MiniMax-M3']
 
 
 @pytest.fixture(params=['shoppingplanning', 'travelplanning'])
