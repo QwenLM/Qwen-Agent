@@ -98,7 +98,7 @@ class FnCallAgent(Agent):
                         fn_msg = Message(role=FUNCTION,
                                          name=tool_name,
                                          content=tool_result,
-                                         extra={'function_id': out.extra.get('function_id', '1')})
+                                         extra={'function_id': (out.extra or {}).get('function_id', '1')})
                         messages.append(fn_msg)
                         response.append(fn_msg)
                         yield response
