@@ -65,6 +65,7 @@ class MCPManager:
 
         async def _monkey_patched_create_platform_compatible_process(*args, **kwargs):
             process = await target(*args, **kwargs)
+            self.processes = [p for p in self.processes if getattr(p, 'returncode', None) is None]
             self.processes.append(process)
             return process
 
@@ -383,9 +384,14 @@ class MCPClient:
             except Exception:
                 # logger.info(f"No list resources: {e}")
                 pass
-        except Exception as e:
-            logger.warning(f'Failed in connecting to MCP server: {e}')
-            raise e
+        except BaseException as e:
+            if isinstance(e, Exception):
+                logger.warning(f'Failed in connecting to MCP server: {e}')
+            try:
+                await self.cleanup()
+            except Exception as cleanup_err:
+                logger.warning(f'Failed in cleaning up MCP client after connection error: {cleanup_err}')
+            raise
 
     async def reconnect(self):
         # Create a new MCPClient and connect
@@ -398,21 +404,29 @@ class MCPClient:
         await new_client.connection_server(self._last_mcp_server_name, self._last_mcp_server)
         return new_client
 
-    async def execute_function(self, tool_name, tool_args: dict):
+    async def execute_function(self, tool_name, tool_args: dict, _allow_reconnect: bool = True):
         from mcp.types import TextResourceContents
 
         # Check if session is alive
         try:
             await self.session.send_ping()
         except Exception as e:
+            if not _allow_reconnect:
+                logger.info(f'Session ping still failed after reconnect: {e}')
+                return f'Session reconnect (ping) exception: {e}'
             logger.info(f"Session is not alive, please increase 'sse_read_timeout' in the config, try reconnect: {e}")
-            # Auto reconnect
+            # Auto reconnect (bounded to a single attempt per tool call)
             try:
                 from qwen_agent.tools.mcp_manager import MCPManager
                 manager = MCPManager()
                 if self.client_id is not None:
-                    manager.clients[self.client_id] = await self.reconnect()
-                    return await manager.clients[self.client_id].execute_function(tool_name, tool_args)
+                    new_client = await self.reconnect()
+                    manager.clients[self.client_id] = new_client
+                    try:
+                        await self.cleanup()
+                    except Exception as cleanup_err:
+                        logger.warning(f'Failed in cleaning up previous MCP client during reconnect: {cleanup_err}')
+                    return await new_client.execute_function(tool_name, tool_args, _allow_reconnect=False)
                 else:
                     logger.info('Reconnect failed: client_id is None')
                     return 'Session reconnect (client creation) exception: client_id is None'
@@ -461,7 +475,13 @@ class MCPClient:
                 return 'execute error'
 
     async def cleanup(self):
-        await self.exit_stack.aclose()
+        try:
+            await self.exit_stack.aclose()
+        finally:
+            if MCPManager._instance is not None:
+                MCPManager._instance.processes = [
+                    p for p in MCPManager._instance.processes if getattr(p, 'returncode', None) is None
+                ]
 
 
 def _cleanup_mcp(_sig_num=None, _frame=None):
