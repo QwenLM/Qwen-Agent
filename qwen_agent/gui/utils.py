@@ -109,18 +109,24 @@ def convert_fncall_to_text(messages: List[Dict]) -> List[Dict]:
                 content = THINK.format(thought=thought) + content
 
             if '<think>' in content:
-                ti = content.find('<think>')
-                te = content.find('</think>')
-                if te == -1:
-                    te = len(content)
-                thought = content[ti + len('<think>'):te]
-                if thought.strip():
-                    _content = content[:ti] + THINK.format(thought=thought)
-                else:
-                    _content = content[:ti]
-                if te < len(content):
-                    _content += content[te:]
-                content = _content.strip('\n')
+                parts = []
+                pos = 0
+                while True:
+                    ti = content.find('<think>', pos)
+                    if ti == -1:
+                        parts.append(content[pos:])
+                        break
+                    parts.append(content[pos:ti])
+                    te = content.find('</think>', ti + len('<think>'))
+                    if te == -1:
+                        thought = content[ti + len('<think>'):]
+                        pos = len(content)
+                    else:
+                        thought = content[ti + len('<think>'):te]
+                        pos = te + len('</think>')
+                    if thought.strip():
+                        parts.append(THINK.format(thought=thought))
+                content = ''.join(parts).strip('\n')
 
             fn_call = msg.get(f'{FUNCTION}_call', {})
             if fn_call:
