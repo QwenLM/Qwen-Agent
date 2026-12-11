@@ -83,7 +83,7 @@ Only return the role name from [{agent_names}] or '[STOP]'. Do not reply any oth
             display_name = msg.role
             if msg.name:
                 display_name = msg.name
-            if dialogue and dialogue[-1].startswith(display_name):
+            if dialogue and dialogue[-1].startswith(f'{display_name}: '):
                 dialogue[-1] += f'\n{content}'
             else:
                 dialogue.append(f'{display_name}: {content}')
