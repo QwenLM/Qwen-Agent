@@ -156,7 +156,9 @@ def parse_excel(file_path: str, extract_image: bool = False) -> List[dict]:
     excel_file = pd.ExcelFile(file_path)
     md_tables = []
     for sheet_name in excel_file.sheet_names:
-        df = pd.read_excel(file_path, sheet_name=sheet_name)
+        # Read every cell as text so that identifiers stored as text keep their
+        # leading zeros instead of being parsed into numbers.
+        df = pd.read_excel(file_path, sheet_name=sheet_name, dtype=str)
         md_table = df_to_md(df)
         md_tables.append(f'### Sheet: {sheet_name}\n{md_table}')
 
