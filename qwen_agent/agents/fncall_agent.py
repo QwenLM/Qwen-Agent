@@ -17,7 +17,8 @@ from typing import Dict, Iterator, List, Literal, Optional, Union
 
 from qwen_agent import Agent
 from qwen_agent.llm import BaseChatModel
-from qwen_agent.llm.schema import DEFAULT_SYSTEM_MESSAGE, FUNCTION, Message
+from qwen_agent.llm.schema import ASSISTANT, DEFAULT_SYSTEM_MESSAGE, FUNCTION, Message
+from qwen_agent.log import logger
 from qwen_agent.memory import Memory
 from qwen_agent.settings import MAX_LLM_CALL_PER_RUN
 from qwen_agent.tools import BaseTool
@@ -71,6 +72,9 @@ class FnCallAgent(Agent):
             self.mem = Memory(llm=mem_llm, files=files, **kwargs)
 
     def _run(self, messages: List[Message], lang: Literal['en', 'zh'] = 'en', **kwargs) -> Iterator[List[Message]]:
+        """Yield cumulative responses; the final message carries
+        extra['termination_reason'] = 'max_llm_calls' if the call budget is exhausted.
+        """
         messages = copy.deepcopy(messages)
         num_llm_calls_available = MAX_LLM_CALL_PER_RUN
         response = []
@@ -105,6 +109,17 @@ class FnCallAgent(Agent):
                         used_any_tool = True
                 if not used_any_tool:
                     break
+        else:
+            logger.warning('Agent execution stopped: maximum LLM call budget exhausted.')
+            # Preserve the transcript and avoid mutating previously yielded messages.
+            if response:
+                response = response[:-1] + [copy.deepcopy(response[-1])]
+            else:
+                response = [Message(role=ASSISTANT, content='')]
+            response[-1].extra = {
+                **(response[-1].extra or {}),
+                'termination_reason': 'max_llm_calls',
+            }
         yield response
 
     def _call_tool(self, tool_name: str, tool_args: Union[str, dict] = '{}', **kwargs) -> str:
