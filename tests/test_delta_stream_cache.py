@@ -37,7 +37,7 @@ def test_interrupted_delta_does_not_write_cache(monkeypatch):
                                                             'max_input_tokens': 0}})
     model.cache = MemoryCache()
 
-    def stream(**kwargs):
+    def stream(messages, delta_stream, generate_cfg):
         yield [Message(role=ASSISTANT, content='partial')]
         raise RuntimeError('interrupted')
 
