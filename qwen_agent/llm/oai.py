@@ -120,7 +120,8 @@ class TextChatAtOAI(BaseFnCallModel):
             else:
                 full_response = ''
                 full_reasoning_content = ''
-                full_tool_calls = []
+                full_tool_calls = {}
+                last_tool_index = None
                 for chunk in response:
                     if chunk.choices:
                         if hasattr(chunk.choices[0].delta,
@@ -130,19 +131,29 @@ class TextChatAtOAI(BaseFnCallModel):
                             full_response += chunk.choices[0].delta.content
                         if hasattr(chunk.choices[0].delta, 'tool_calls') and chunk.choices[0].delta.tool_calls:
                             for tc in chunk.choices[0].delta.tool_calls:
-                                if full_tool_calls and (not tc.id or
-                                                        tc.id == full_tool_calls[-1]['extra']['function_id']):
-                                    if tc.function.name:
-                                        full_tool_calls[-1].function_call['name'] += tc.function.name
-                                    if tc.function.arguments:
-                                        full_tool_calls[-1].function_call['arguments'] += tc.function.arguments
-                                else:
-                                    full_tool_calls.append(
-                                        Message(role=ASSISTANT,
-                                                content='',
-                                                function_call=FunctionCall(name=tc.function.name,
-                                                                           arguments=tc.function.arguments),
-                                                extra={'function_id': tc.id}))
+                                index = getattr(tc, 'index', None)
+                                call_id = getattr(tc, 'id', None)
+                                if index is None:
+                                    # Some OpenAI-compatible providers omit the index.
+                                    index = next((i for i, call in full_tool_calls.items()
+                                                  if call_id and call.extra['function_id'] == call_id), None)
+                                    if index is None:
+                                        index = (max(full_tool_calls, default=-1) + 1
+                                                 if call_id or not full_tool_calls else last_tool_index)
+                                if index not in full_tool_calls:
+                                    full_tool_calls[index] = Message(
+                                        role=ASSISTANT,
+                                        content='',
+                                        function_call=FunctionCall(name='', arguments=''),
+                                        extra={'function_id': call_id})
+                                call = full_tool_calls[index]
+                                if call_id:
+                                    call.extra['function_id'] = call_id
+                                function = getattr(tc, 'function', None)
+                                if function is not None:
+                                    call.function_call.name += function.name or ''
+                                    call.function_call.arguments += function.arguments or ''
+                                last_tool_index = index
 
                         res = []
                         if full_reasoning_content:
@@ -153,7 +164,7 @@ class TextChatAtOAI(BaseFnCallModel):
                                 content=full_response,
                             ))
                         if full_tool_calls:
-                            res += full_tool_calls
+                            res.extend(copy.deepcopy(full_tool_calls[i]) for i in sorted(full_tool_calls))
                         yield res
         except OpenAIError as ex:
             raise ModelServiceError(exception=ex)
