@@ -153,9 +153,12 @@ class BaseChatModel(ABC):
         if not messages:
             raise ValueError('Messages can not be empty.')
 
-        # Cache lookup:
-        if self.cache is not None:
-            cache_key = dict(messages=messages, functions=functions, extra_generate_cfg=extra_generate_cfg)
+        # Delta responses are incremental, not complete cacheable messages.
+        use_cache = self.cache is not None and not (stream and delta_stream)
+        if use_cache:
+            # Version the key to avoid reading entries truncated by older delta streams.
+            cache_key = dict(cache_version=2, messages=messages, functions=functions,
+                             extra_generate_cfg=extra_generate_cfg)
             cache_key: str = json_dumps_compact(cache_key, sort_keys=True)
             cache_value: str = self.cache.get(cache_key)
             if cache_value:
@@ -264,7 +267,7 @@ class BaseChatModel(ABC):
             output = self._postprocess_messages(output, fncall_mode=fncall_mode, generate_cfg=generate_cfg)
             if not self.support_multimodal_output:
                 output = _format_as_text_messages(messages=output)
-            if self.cache:
+            if use_cache:
                 self.cache.set(cache_key, json_dumps_compact(output))
             return self._convert_messages_to_target_type(output, _return_message_type)
         else:
@@ -284,7 +287,7 @@ class BaseChatModel(ABC):
                         if not self.support_multimodal_output:
                             o = _format_as_text_messages(messages=o)
                         yield o
-                if o and (self.cache is not None):
+                if o and use_cache:
                     self.cache.set(cache_key, json_dumps_compact(o))
 
             return self._convert_messages_iterator_to_target_type(_format_and_cache(), _return_message_type)
