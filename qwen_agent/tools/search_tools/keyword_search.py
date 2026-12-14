@@ -172,22 +172,19 @@ def parse_keyword(text):
     except Exception:
         return split_text_into_keywords(text)
 
-    import snowballstemmer
-    stemmer = snowballstemmer.stemmer('english')
-
     # json format
-    _wordlist = []
     try:
+        keywords = []
         if 'keywords_zh' in res and isinstance(res['keywords_zh'], list):
-            _wordlist.extend([kw.lower() for kw in res['keywords_zh']])
+            keywords.extend(res['keywords_zh'])
         if 'keywords_en' in res and isinstance(res['keywords_en'], list):
-            _wordlist.extend([kw.lower() for kw in res['keywords_en']])
-        _wordlist = stemmer.stemWords(_wordlist)
+            keywords.extend(res['keywords_en'])
+        # Tokenize every keyword the same way as the document chunks are tokenized in `sort_by_scores`.
+        # Otherwise phrases such as "core formula" or compound words such as "核心公式" can never match
+        # the single-word tokens produced for the chunks.
         wordlist = []
-        for x in _wordlist:
-            if x in WORDS_TO_IGNORE:
-                continue
-            wordlist.append(x)
+        for kw in keywords:
+            wordlist.extend(split_text_into_keywords(kw))
         split_wordlist = split_text_into_keywords(res['text'])
         wordlist += split_wordlist
         return wordlist
