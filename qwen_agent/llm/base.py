@@ -279,13 +279,46 @@ class BaseChatModel(ABC):
 
             def _format_and_cache() -> Iterator[List[Message]]:
                 o = []
+                # With delta_stream=True each yielded batch is only an incremental
+                # fragment, so caching the last batch would persist a truncated
+                # response. Accumulate the fragments into the complete response
+                # and cache that instead; if the fragments cannot be merged
+                # unambiguously (multimodal content, function calls, changing
+                # message layout), skip caching rather than store a partial reply.
+                accumulated: List[Message] = []
+                cacheable = True
                 for o in output:
                     if o:
                         if not self.support_multimodal_output:
                             o = _format_as_text_messages(messages=o)
+                        if delta_stream and cacheable:
+                            if not accumulated:
+                                if all(isinstance(m.content, str)
+                                       and isinstance(m.reasoning_content or '', str)
+                                       and not m.function_call for m in o):
+                                    accumulated = copy.deepcopy(o)
+                                else:
+                                    cacheable = False
+                            elif len(o) != len(accumulated):
+                                cacheable = False
+                            else:
+                                for acc, frag in zip(accumulated, o):
+                                    if (acc.role != frag.role or acc.name != frag.name
+                                            or not isinstance(frag.content, str)
+                                            or not isinstance(frag.reasoning_content or '', str)
+                                            or frag.function_call):
+                                        cacheable = False
+                                        break
+                                    acc.content += frag.content
+                                    if frag.reasoning_content:
+                                        acc.reasoning_content = (acc.reasoning_content or '') + frag.reasoning_content
                         yield o
-                if o and (self.cache is not None):
-                    self.cache.set(cache_key, json_dumps_compact(o))
+                if self.cache is not None:
+                    if delta_stream:
+                        if accumulated and cacheable:
+                            self.cache.set(cache_key, json_dumps_compact(accumulated))
+                    elif o:
+                        self.cache.set(cache_key, json_dumps_compact(o))
 
             return self._convert_messages_iterator_to_target_type(_format_and_cache(), _return_message_type)
 
