@@ -12,7 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import json
+
 from qwen_agent.tools import KeywordSearch
+from qwen_agent.tools.search_tools.keyword_search import parse_keyword, split_text_into_keywords
 
 
 def test_keyword_search():
@@ -28,6 +31,46 @@ def test_keyword_search():
 
     res = tool.call({'query': '这个模型要训练多久？'}, docs=[doc.split('。')], max_ref_token=100)
     print(res)
+
+
+def test_parse_keyword_tokenizes_generated_phrases_like_documents():
+    query = json.dumps(
+        {
+            'keywords_zh': ['核心公式'],
+            'keywords_en': ['Core Formula', 'Figure 1'],
+            'text': 'what is it',
+        },
+        ensure_ascii=False,
+    )
+    wordlist = parse_keyword(query)
+    doc_tokens = set(split_text_into_keywords('The core formula is shown in Figure 1. 核心公式见下文。'))
+    for token in ['核心', '公式', 'core', 'formula', split_text_into_keywords('Figure')[0], '1']:
+        assert token in wordlist
+        assert token in doc_tokens
+
+
+def test_keyword_search_matches_generated_phrase_keywords():
+    # A Chinese question over an English document: only the generated English keywords can match the text.
+    pages = [
+        'Introduction. ' + 'This paper studies retrieval systems and their deployment in practice. ' * 40,
+        'Related work. ' + 'Prior systems used dense encoders and sparse indexes for documents. ' * 40,
+        'Method. The core formula of our approach is the contrastive loss function defined below. ' +
+        'We train with large batches and hard negatives. ' * 40,
+        'Experiments. ' + 'We evaluate on several benchmarks and report accuracy numbers. ' * 40,
+    ]
+    query = json.dumps(
+        {
+            'keywords_zh': ['核心公式', '损失函数'],
+            'keywords_en': ['core formula', 'loss function'],
+            'text': '这篇论文的核心公式是什么？',
+        },
+        ensure_ascii=False,
+    )
+    tool = KeywordSearch()
+    res = tool.call({'query': query}, docs=[pages], max_ref_token=400)
+    retrieved = '\n'.join(text for doc in res for text in doc['text'])
+    assert 'The core formula of our approach' in retrieved
+    assert 'Introduction.' not in retrieved
 
 
 if __name__ == '__main__':
