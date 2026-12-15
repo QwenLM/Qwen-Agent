@@ -123,6 +123,7 @@ class TextChatAtOAI(BaseFnCallModel):
                 full_tool_calls = []
                 tool_calls_by_index = {}
                 tool_calls_by_id = {}
+                last_tool_call = None
                 for chunk in response:
                     if chunk.choices:
                         if hasattr(chunk.choices[0].delta,
@@ -133,31 +134,28 @@ class TextChatAtOAI(BaseFnCallModel):
                         if hasattr(chunk.choices[0].delta, 'tool_calls') and chunk.choices[0].delta.tool_calls:
                             for tc in chunk.choices[0].delta.tool_calls:
                                 tool_call_index = getattr(tc, 'index', None)
-                                if tool_call_index is None and tc.id:
-                                    tool_call_index = tool_calls_by_id.get(tc.id)
-                                    if tool_call_index is None:
-                                        tool_call_index = len(full_tool_calls)
-                                if tool_call_index is None and full_tool_calls:
-                                    tool_call_index = len(full_tool_calls) - 1
-
-                                if tool_call_index not in tool_calls_by_index:
-                                    tool_call = Message(
-                                        role=ASSISTANT,
-                                        content='',
-                                        function_call=FunctionCall(
-                                            name=tc.function.name or '',
-                                            arguments=tc.function.arguments or ''),
-                                        extra={'function_id': tc.id})
-                                    tool_calls_by_index[tool_call_index] = tool_call
+                                tool_call = tool_calls_by_index.get(tool_call_index)
+                                if tool_call is None and tc.id:
+                                    tool_call = tool_calls_by_id.get(tc.id)
+                                if tool_call is None and tool_call_index is None and not tc.id:
+                                    tool_call = last_tool_call
+                                if tool_call is None:
+                                    tool_call = Message(role=ASSISTANT,
+                                                        content='',
+                                                        function_call=FunctionCall(name='', arguments=''),
+                                                        extra={'function_id': tc.id})
                                     full_tool_calls.append(tool_call)
-                                else:
-                                    tool_call = tool_calls_by_index[tool_call_index]
+                                if tc.function:
                                     if tc.function.name:
                                         tool_call.function_call['name'] += tc.function.name
                                     if tc.function.arguments:
                                         tool_call.function_call['arguments'] += tc.function.arguments
+                                if tool_call_index is not None:
+                                    tool_calls_by_index[tool_call_index] = tool_call
                                 if tc.id:
-                                    tool_calls_by_id[tc.id] = tool_call_index
+                                    tool_call.extra['function_id'] = tc.id
+                                    tool_calls_by_id[tc.id] = tool_call
+                                last_tool_call = tool_call
 
                         res = []
                         if full_reasoning_content:
