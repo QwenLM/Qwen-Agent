@@ -87,7 +87,15 @@ class WebUI:
             server_port: int = None,
             concurrency_limit: int = 10,
             enable_mention: bool = False,
+            root_path: Optional[str] = None,
             **kwargs):
+        """Launch the UI, optionally mounted under a reverse-proxy path.
+
+        Args:
+            root_path: Gradio's public URL prefix, e.g. '/qwen'. None lets
+                Gradio use its default or the GRADIO_ROOT_PATH environment variable.
+            **kwargs: Additional arguments forwarded to the agent's run method.
+        """
         self.run_kwargs = kwargs
 
         from qwen_agent.gui.gradio_dep import gr, mgr, ms
@@ -209,7 +217,8 @@ class WebUI:
 
         demo.queue(default_concurrency_limit=concurrency_limit).launch(share=share,
                                                                        server_name=server_name,
-                                                                       server_port=server_port)
+                                                                       server_port=server_port,
+                                                                       root_path=root_path)
 
     def change_agent(self, agent_selector):
         yield agent_selector, self._create_agent_info_block(agent_selector), self._create_agent_plugins_block(
