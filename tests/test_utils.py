@@ -19,3 +19,13 @@ def test_extract_markdown_urls_supports_images_and_escaped_parentheses():
         r'https://example.com/a\(b\).png',
         'https://example.com/other',
     ]
+
+
+def test_extract_markdown_urls_handles_many_unclosed_links():
+    markdown = '[unfinished](' * 5000 + '[valid](https://example.com/a_(b))'
+    assert extract_markdown_urls(markdown) == ['https://example.com/a_(b)']
+
+
+def test_extract_markdown_urls_handles_nested_and_surrounding_parentheses():
+    markdown = '(See [nested](https://example.com/a_(b_(c))) and [next](next).)'
+    assert extract_markdown_urls(markdown) == ['https://example.com/a_(b_(c))', 'next']

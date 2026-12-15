@@ -282,29 +282,27 @@ def extract_markdown_urls(md_text: str) -> List[str]:
 
     Link destinations may contain balanced parentheses (for example, a URL
     with a parenthesized path segment), so a regular expression that stops at
-    the first closing parenthesis truncates valid URLs.  Scan each link
-    destination while tracking nested parentheses instead.
+    the first closing parenthesis truncates valid URLs. Pair parentheses in
+    one pass so truncated links do not cause repeated scans of the suffix.
     """
     link_start = re.compile(r'!?\[[^\]]*\]\(')
-    urls = []
-    for match in link_start.finditer(md_text):
-        start = match.end()
-        depth = 1
-        escaped = False
-        for index in range(start, len(md_text)):
-            char = md_text[index]
-            if escaped:
-                escaped = False
-            elif char == '\\':
-                escaped = True
-            elif char == '(':
-                depth += 1
-            elif char == ')':
-                depth -= 1
-                if depth == 0:
-                    urls.append(md_text[start:index])
-                    break
-    return urls
+    opening = []
+    closing = {}
+    escaped = False
+    for index, char in enumerate(md_text):
+        if escaped:
+            escaped = False
+        elif char == '\\':
+            escaped = True
+        elif char == '(':
+            opening.append(index)
+        elif char == ')' and opening:
+            closing[opening.pop()] = index
+    return [
+        md_text[match.end():closing[match.end() - 1]]
+        for match in link_start.finditer(md_text)
+        if match.end() - 1 in closing
+    ]
 
 
 def extract_code(text: str) -> str:
