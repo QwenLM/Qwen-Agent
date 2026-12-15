@@ -278,9 +278,31 @@ def extract_urls(text: str) -> List[str]:
 
 
 def extract_markdown_urls(md_text: str) -> List[str]:
-    pattern = r'!?\[[^\]]*\]\(([^\)]+)\)'
-    urls = re.findall(pattern, md_text)
-    return urls
+    """Extract destinations from inline Markdown links and images.
+
+    Link destinations may contain balanced parentheses (for example, a URL
+    with a parenthesized path segment), so a regular expression that stops at
+    the first closing parenthesis truncates valid URLs. Pair parentheses in
+    one pass so truncated links do not cause repeated scans of the suffix.
+    """
+    link_start = re.compile(r'!?\[[^\]]*\]\(')
+    opening = []
+    closing = {}
+    escaped = False
+    for index, char in enumerate(md_text):
+        if escaped:
+            escaped = False
+        elif char == '\\':
+            escaped = True
+        elif char == '(':
+            opening.append(index)
+        elif char == ')' and opening:
+            closing[opening.pop()] = index
+    return [
+        md_text[match.end():closing[match.end() - 1]]
+        for match in link_start.finditer(md_text)
+        if match.end() - 1 in closing
+    ]
 
 
 def extract_code(text: str) -> str:
