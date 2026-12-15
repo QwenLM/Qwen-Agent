@@ -149,6 +149,7 @@ class WebUI:
                             sources=["microphone"],
                             type="filepath"
                         )
+                        clear_button = gr.Button('Clear conversation')
 
                     with gr.Column(scale=1):
                         if len(self.agent_list) > 1:
@@ -204,6 +205,13 @@ class WebUI:
                         )
 
                     input_promise.then(self.flushed, None, [input])
+                    clear_button.click(
+                        fn=self.clear_conversation,
+                        inputs=None,
+                        outputs=[chatbot, history, input, audio_input],
+                        cancels=[input_promise],
+                        queue=False,
+                    )
 
             demo.load(None)
 
@@ -326,6 +334,12 @@ class WebUI:
         from qwen_agent.gui.gradio_dep import gr
 
         return gr.update(interactive=True)
+
+    def clear_conversation(self):
+        """Reset the displayed conversation, session history, and pending inputs."""
+        from qwen_agent.gui.gradio_dep import gr
+
+        return [], [], gr.update(value=None, interactive=True), None
 
     def _get_agent_index_by_name(self, agent_name):
         if agent_name is None:

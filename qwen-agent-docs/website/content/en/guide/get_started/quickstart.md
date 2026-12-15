@@ -131,3 +131,12 @@ from qwen_agent.gui import WebUI
 WebUI(bot).run()  # bot is the agent defined in the above code, we do not repeat the definition here for saving space.
 ```
 Now you can chat with the Agent in the web UI. Please refer to the [examples](https://github.com/QwenLM/Qwen-Agent/blob/main/examples) directory for more usage examples.
+
+
+Use **Clear conversation** in the WebUI to start a new conversation. It stops the active
+UI response stream and clears the displayed messages, the current session's conversation
+history, and pending text, file, and audio inputs. The agent selection, configuration,
+and documents supplied when creating the agent remain available. This button does
+not delete files or saved conversations in the separate browser-assistant server.
+
+Stopping the UI stream does not guarantee that an in-flight model request or tool operation stops immediately.
