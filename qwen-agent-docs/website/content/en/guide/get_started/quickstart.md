@@ -131,3 +131,15 @@ from qwen_agent.gui import WebUI
 WebUI(bot).run()  # bot is the agent defined in the above code, we do not repeat the definition here for saving space.
 ```
 Now you can chat with the Agent in the web UI. Please refer to the [examples](https://github.com/QwenLM/Qwen-Agent/blob/main/examples) directory for more usage examples.
+
+
+When a reverse proxy exposes the UI under a path prefix, pass that public prefix to Gradio:
+
+```py
+WebUI(bot).run(server_name='127.0.0.1', server_port=7860, root_path='/qwen')
+```
+
+Configure the reverse proxy to forward requests from `/qwen` to the UI server.
+`root_path` tells Gradio the public URL prefix; it does not configure the proxy itself.
+It may also be a full public URL. If omitted, Gradio uses its default behavior,
+including the `GRADIO_ROOT_PATH` environment variable when set.
