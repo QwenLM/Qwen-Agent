@@ -19,6 +19,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+import qwen_agent
+
 
 @pytest.fixture
 def web_ui(monkeypatch):
@@ -29,6 +31,7 @@ def web_ui(monkeypatch):
     dependencies.mgr = MagicMock()
     dependencies.ms = MagicMock()
     monkeypatch.setitem(sys.modules, dependencies.__name__, dependencies)
+    monkeypatch.setattr(qwen_agent, 'gui', None, raising=False)
     try:
         web_ui_module = importlib.import_module('qwen_agent.gui.web_ui')
         agent = SimpleNamespace(name='assistant', description='test agent')
