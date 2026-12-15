@@ -63,6 +63,8 @@ class TextChatAtOAI(BaseFnCallModel):
                 api_kwargs['base_url'] = api_base
             if api_key:
                 api_kwargs['api_key'] = api_key
+            if cfg.get('default_headers') is not None:
+                api_kwargs['default_headers'] = copy.deepcopy(cfg['default_headers'])
 
             def _chat_complete_create(*args, **kwargs):
                 # OpenAI API v1 does not allow the following args, must pass by extra_body
