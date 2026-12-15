@@ -13,7 +13,9 @@
 # limitations under the License.
 
 import os
+from io import BytesIO
 from typing import Dict, Optional, Union
+from zipfile import ZipFile
 
 import requests
 
@@ -41,8 +43,13 @@ class AmapWeather(BaseTool):
         self.url = 'https://restapi.amap.com/v3/weather/weatherInfo?city={city}&key={key}'
 
         import pandas as pd
-        self.city_df = pd.read_excel(
-            'https://modelscope.oss-cn-beijing.aliyuncs.com/resource/agent/AMap_adcode_citycode.xlsx')
+
+        # AMap publishes its city-code workbook inside a ZIP archive.
+        response = requests.get('https://a.amap.com/lbs/static/code_resource/AMap_adcode_citycode.zip', timeout=30)
+        response.raise_for_status()
+        with ZipFile(BytesIO(response.content)) as archive:
+            with archive.open('AMap_adcode_citycode.xlsx') as workbook:
+                self.city_df = pd.read_excel(workbook)
 
         self.token = self.cfg.get('token', os.environ.get('AMAP_TOKEN', ''))
         assert self.token != '', 'weather api token must be acquired through ' \
