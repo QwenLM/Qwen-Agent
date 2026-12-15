@@ -59,6 +59,28 @@ for response in bot.run(messages=messages):
 In the [examples](../../../../../../examples) directory,
 we provide more Single-Agent use cases developed based on the Assistant class.
 
+#### Returning tool results without another model call
+
+For `Assistant` and `FnCallAgent`, pass `return_tool_results=True` to `run` or
+`run_nonstream` to stop after executing the first batch of tool calls:
+
+```py
+result = bot.run_nonstream(messages=messages, return_tool_results=True)
+for message in result:
+    if message['role'] == 'function':
+        print(message['content'])
+```
+
+The result retains the full response transcript, including assistant tool-call
+messages and each corresponding `function` result. All calls in the current batch
+are executed; there is no follow-up LLM call to summarize the results or plan
+another batch. The last message can therefore have the `function` role rather
+than be a final assistant answer. If the model does not request a tool, its normal
+answer is returned. The option defaults to `False`, preserving the usual agent loop.
+
+This option applies to the agent's tool-call loop. An `Assistant` configured with
+documents may still retrieve knowledge before that loop starts.
+
 ### 1.2. GroupChat Class
 We also provide a generic Multi-Agent class: the [GroupChat](../../../../../../qwen_agent/agents/group_chat.py) class. This class manages a list of Agents and automatically maintains their speech orders.
 The features of this class include:

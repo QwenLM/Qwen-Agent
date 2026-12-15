@@ -1,11 +1,11 @@
 # Copyright 2023 The Qwen team, Alibaba Group. All rights reserved.
-# 
+#
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
-# 
+#
 #    http://www.apache.org/licenses/LICENSE-2.0
-# 
+#
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
@@ -101,17 +101,20 @@ class Assistant(FnCallAgent):
              messages: List[Message],
              lang: Literal['en', 'zh'] = 'en',
              knowledge: str = '',
+             return_tool_results: bool = False,
              **kwargs) -> Iterator[List[Message]]:
         """Q&A with RAG and tool use abilities.
 
         Args:
             knowledge: If an external knowledge string is provided,
               it will be used directly without retrieving information from files in messages.
+            return_tool_results: Return after the first batch of tool results,
+              without asking the LLM to summarize or continue from them.
 
         """
 
         new_messages = self._prepend_knowledge_prompt(messages=messages, lang=lang, knowledge=knowledge, **kwargs)
-        return super()._run(messages=new_messages, lang=lang, **kwargs)
+        return super()._run(messages=new_messages, lang=lang, return_tool_results=return_tool_results, **kwargs)
 
     def _prepend_knowledge_prompt(self,
                                   messages: List[Message],

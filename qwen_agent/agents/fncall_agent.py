@@ -70,7 +70,16 @@ class FnCallAgent(Agent):
                 mem_llm = self.llm
             self.mem = Memory(llm=mem_llm, files=files, **kwargs)
 
-    def _run(self, messages: List[Message], lang: Literal['en', 'zh'] = 'en', **kwargs) -> Iterator[List[Message]]:
+    def _run(self,
+             messages: List[Message],
+             lang: Literal['en', 'zh'] = 'en',
+             return_tool_results: bool = False,
+             **kwargs) -> Iterator[List[Message]]:
+        """Run tool calls, optionally returning after the first batch of tool results.
+
+        With return_tool_results=True, keep the full transcript but skip the
+        subsequent LLM call that would summarize or continue from the results.
+        """
         messages = copy.deepcopy(messages)
         num_llm_calls_available = MAX_LLM_CALL_PER_RUN
         response = []
@@ -103,7 +112,7 @@ class FnCallAgent(Agent):
                         response.append(fn_msg)
                         yield response
                         used_any_tool = True
-                if not used_any_tool:
+                if not used_any_tool or return_tool_results:
                     break
         yield response
 
