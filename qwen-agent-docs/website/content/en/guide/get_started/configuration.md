@@ -60,6 +60,39 @@ llm_cfg = {
 }
 ```
 
+#### ✅ **Using Azure OpenAI**
+
+Use the Azure adapter and supply the resource endpoint, deployment name, and API version at the top level of `llm_cfg`:
+
+```python
+import os
+
+from qwen_agent.llm import get_chat_model
+
+llm_cfg = {
+    'model_type': 'azure',
+    'model': os.environ['AZURE_OPENAI_DEPLOYMENT'],
+    'azure_endpoint': os.environ['AZURE_OPENAI_ENDPOINT'],
+    'api_key': os.environ['AZURE_OPENAI_API_KEY'],
+    'api_version': os.environ['AZURE_OPENAI_API_VERSION'],
+}
+
+llm = get_chat_model(llm_cfg)
+response = llm.chat([{'role': 'user', 'content': 'Hello'}], stream=False)
+print(response[0]['content'])
+```
+
+Set these environment variables before running the example:
+
+- `AZURE_OPENAI_DEPLOYMENT`: your Azure **deployment name**, which may differ from the underlying model name.
+- `AZURE_OPENAI_ENDPOINT`: the resource endpoint, such as `https://YOUR-RESOURCE.openai.azure.com/`. Do not append `/v1` or a deployment path.
+- `AZURE_OPENAI_API_KEY`: the key for that Azure resource. This example explicitly passes it as `api_key`.
+- `AZURE_OPENAI_API_VERSION`: an API version string supported by both your Azure resource and the deployed model. Use the exact version identifier, including any `-preview` suffix required by Azure; a later-looking date is not necessarily a valid version.
+
+Keep `azure_endpoint` and `api_version` outside `generate_cfg`: they configure the SDK client rather than generation parameters. The adapter also infers the Azure backend when `azure_endpoint` is provided without `model_type`.
+
+The example intentionally omits `temperature` and `top_p`, since some reasoning models reject these options. Add generation parameters only when the deployed model supports them. API access alone does not guarantee compatibility with Qwen-Agent's prompt-based tool-calling format.
+
 ---
 
 #### 🔒 Notes
