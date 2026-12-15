@@ -1,11 +1,11 @@
 # Copyright 2023 The Qwen team, Alibaba Group. All rights reserved.
-# 
+#
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
-# 
+#
 #    http://www.apache.org/licenses/LICENSE-2.0
-# 
+#
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
@@ -109,31 +109,27 @@ class ParallelDocQA(Assistant):
 
         # Limit the token length of keygen input to avoid wasting tokens due to excessively long docqa member output.
         unuse_member_res = member_res_token_num > MAX_RAG_TOKEN_SIZE
-        query = user_question if unuse_member_res else f'{user_question}\n\n{member_res}'
+        rag_query = f'{user_question}\n\n{member_res}'
+        keyword_query = user_question if unuse_member_res else rag_query
 
         try:
-            *_, last = keygen.run([Message(USER, query)])
+            *_, last = keygen.run([Message(USER, keyword_query)])
         except ModelServiceError:
             print_traceback()
+        else:
+            keyword = last[-1].content.strip()
+            if keyword.startswith('```json'):
+                keyword = keyword[len('```json'):]
+            if keyword.endswith('```'):
+                keyword = keyword[:-3]
 
-        keyword = last[-1].content
-        keyword = keyword.strip()
-        if keyword.startswith('```json'):
-            keyword = keyword[len('```json'):]
-        if keyword.endswith('```'):
-            keyword = keyword[:-3]
-
-        try:
-            logger.info(keyword)
-            keyword_dict = json5.loads(keyword)
-            keyword_dict['text'] = query
-            if unuse_member_res:
-                keyword_dict['text'] += '\n\n' + member_res
-            rag_query = json.dumps(keyword_dict, ensure_ascii=False)
-        except Exception:
-            rag_query = query
-            if unuse_member_res:
-                rag_query += '\n\n' + member_res
+            try:
+                logger.info(keyword)
+                keyword_dict = json5.loads(keyword)
+                keyword_dict['text'] = rag_query
+                rag_query = json.dumps(keyword_dict, ensure_ascii=False)
+            except (TypeError, ValueError):
+                pass
 
         # max_ref_token is the retrieve doc token size
         # parser_page_size is the chunk size in retrieve
