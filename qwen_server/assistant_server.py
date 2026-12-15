@@ -75,11 +75,13 @@ def rm_text(history):
 def set_url():
     lines = []
     if not os.path.exists(cache_file_popup_url):
-        # Only able to remind the situation of first browsing failure
-        gr.Error('Oops, it seems that the page cannot be opened due to network issues.')
+        raise gr.Error('No current page is available. Please open a page with the Qwen browser extension first.')
 
-    for line in jsonlines.open(cache_file_popup_url):
-        lines.append(line)
+    with jsonlines.open(cache_file_popup_url) as reader:
+        for line in reader:
+            lines.append(line)
+    if not lines:
+        raise gr.Error('No current page is available. Please open a page with the Qwen browser extension first.')
     logger.info('The current access page is: ' + lines[-1]['url'])
     return lines[-1]['url']
 
