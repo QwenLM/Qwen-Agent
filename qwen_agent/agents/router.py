@@ -1,11 +1,11 @@
 # Copyright 2023 The Qwen team, Alibaba Group. All rights reserved.
-# 
+#
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
-# 
+#
 #    http://www.apache.org/licenses/LICENSE-2.0
-# 
+#
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
@@ -69,25 +69,28 @@ class Router(Assistant, MultiAgentHub):
         for response in super()._run(messages=messages_for_router, lang=lang, **kwargs):
             yield response
 
-        if 'Call:' in response[-1].content and self.agents:
-            # According to the rule in prompt to selected agent
-            selected_agent_name = response[-1].content.split('Call:')[-1].strip().split('\n')[0].strip()
-            logger.info(f'Need help from {selected_agent_name}')
-            if selected_agent_name not in self.agent_names:
-                # If the model generates a non-existent agent, the first agent will be used by default.
-                selected_agent_name = self.agent_names[0]
-            selected_agent = self.agents[self.agent_names.index(selected_agent_name)]
+        if not response or not isinstance(response[-1].content, str):
+            return
 
-            new_messages = copy.deepcopy(messages)
-            if new_messages and new_messages[0][ROLE] == SYSTEM:
-                new_messages.pop(0)
+        command, separator, name = response[-1].content.strip().partition(':')
+        selected_agent_name = name.strip()
+        if command != 'Call' or not separator or not selected_agent_name:
+            return
 
-            for response in selected_agent.run(messages=new_messages, lang=lang, **kwargs):
-                for i in range(len(response)):
-                    if response[i].role == ASSISTANT:
-                        response[i].name = selected_agent_name
-                # This new response will overwrite the above 'Call: xxx' message
-                yield response
+        selected_agent = next((agent for agent in self.agents if agent.name == selected_agent_name), None)
+        if selected_agent is None:
+            return
+        logger.info(f'Need help from {selected_agent_name}')
+
+        new_messages = copy.deepcopy(messages)
+        if new_messages and new_messages[0][ROLE] == SYSTEM:
+            new_messages.pop(0)
+
+        for response in selected_agent.run(messages=new_messages, lang=lang, **kwargs):
+            for message in response:
+                if message.role == ASSISTANT:
+                    message.name = selected_agent_name
+            yield response
 
     @staticmethod
     def supplement_name_special_token(message: Message) -> Message:
