@@ -181,15 +181,15 @@ class QWenTokenizer:
         Converts a sequence of tokens in a single string.
         """
         text = ''
-        temp = b''
+        temp = bytearray()
         for t in tokens:
             if isinstance(t, str):
                 if temp:
                     text += temp.decode('utf-8', errors=self.errors)
-                    temp = b''
+                    temp.clear()
                 text += t
             elif isinstance(t, bytes):
-                temp += t
+                temp.extend(t)
             else:
                 raise TypeError('token should only be of type types or str')
         if temp:
