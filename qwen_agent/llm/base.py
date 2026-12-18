@@ -423,10 +423,20 @@ class BaseChatModel(ABC):
         new_messages = []
         for msg in messages:
             if msg['role'] == ASSISTANT:
-                if new_messages[-1]['role'] != ASSISTANT:
+                if not new_messages or new_messages[-1]['role'] != ASSISTANT:
                     new_messages.append({'role': ASSISTANT})
                 if msg.get('content'):
-                    new_messages[-1]['content'] = msg['content']
+                    prev_content = new_messages[-1].get('content')
+                    if prev_content is None:
+                        new_messages[-1]['content'] = msg['content']
+                    elif isinstance(prev_content, str) and isinstance(msg['content'], str):
+                        new_messages[-1]['content'] = prev_content + msg['content']
+                    elif isinstance(prev_content, list) and isinstance(msg['content'], list):
+                        new_messages[-1]['content'] = prev_content + msg['content']
+                    else:
+                        prev_parts = prev_content if isinstance(prev_content, list) else [{'text': prev_content}]
+                        new_parts = msg['content'] if isinstance(msg['content'], list) else [{'text': msg['content']}]
+                        new_messages[-1]['content'] = prev_parts + new_parts
                 if msg.get('reasoning_content'):
                     new_messages[-1]['reasoning_content'] = msg['reasoning_content']
                 if msg.get('function_call'):
