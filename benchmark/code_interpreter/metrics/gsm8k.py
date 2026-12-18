@@ -10,23 +10,16 @@ INVALID_ANS = '[invalid]'
 
 def extract_answer(completion):
 
-    def _get_last_digit(s):
-        _PAT_LAST_DIGIT = re.compile(
-            r'(?<=(\s|[\$%#{]))([+-])?(?=(\S))(0|([1-9](\d*|\d{0,2}(,\d{3})*)))?(\.\d*[1-9])?(?=(\s|[.,}]|$))')
-        match = list(_PAT_LAST_DIGIT.finditer(s))
-        if match:
-            last_digit = match[-1].group().replace(',', '').replace('+', '')
-        else:
-            last_digit = None
-            logging.warning(f'No digits found in {s!r}')
-        return last_digit
-
-    job_gen = completion.strip('.').replace('\n', '\\n')
-    last_digit = _get_last_digit(job_gen)
-    if last_digit:
-        return eval(last_digit)
-    else:
+    # Keep newlines as token boundaries, including before a standalone final answer.
+    pattern = re.compile(
+        r'(?:^|(?<=[\s$%#{]))[+-]?(?:(?:[1-9]\d{0,2}(?:,\d{3})+|0|[1-9]\d*)(?:\.\d+)?|\.\d+)(?=[\s.,}]|$)')
+    matches = list(pattern.finditer(completion))
+    if not matches:
+        logging.warning(f'No digits found in {completion!r}')
         return INVALID_ANS
+
+    number = matches[-1].group().replace(',', '')
+    return float(number) if '.' in number else int(number)
 
 
 def is_correct(completion, answer):
