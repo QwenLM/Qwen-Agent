@@ -254,11 +254,11 @@ def parse_pdf(pdf_path: str, extract_image: bool = False) -> List[dict]:
 
         # Init params for table
         table_num = 0
-        tables = []
+        tables = None
 
         for element in elements:
             if isinstance(element, LTRect):
-                if not tables:
+                if tables is None:
                     tables = extract_tables(pdf, i)
                 if table_num < len(tables):
                     table_string = table_converter(tables[table_num])
