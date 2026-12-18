@@ -877,8 +877,10 @@ def check_attraction_necessity(daily_plans: List[Dict[str, Any]], meta: Dict[str
 def check_time_no_overlap(daily_plans: List[Dict[str, Any]]) -> Tuple[bool, Optional[str]]:
     """Check if activities have time overlaps."""
     conflicts: List[str] = []
+    ranges: List[Tuple[int, int, str, int]] = []
     for day_idx, day in enumerate(daily_plans, start=1):
-        ranges: List[Tuple[int, int, str]] = []
+        # slot_to_minutes already extends overnight ends beyond 24:00.
+        offset = (day_idx - 1) * 24 * 60
         for act in day.get("activities", []) or []:
             slot = act.get("time_slot")
             if not slot:
@@ -886,13 +888,11 @@ def check_time_no_overlap(daily_plans: List[Dict[str, Any]]) -> Tuple[bool, Opti
             s, e = slot_to_minutes(slot)
             if s is None or e is None:
                 continue
-            ranges.append((s, e, act.get("type") or ""))
-        ranges.sort(key=lambda x: x[0])
-        for i in range(1, len(ranges)):
-            prev = ranges[i - 1]
-            curr = ranges[i]
-            if curr[0] < prev[1]:
-                conflicts.append(f"D{day_idx}: {prev[2]} and {curr[2]} have time overlap")
+            ranges.append((offset + s, offset + e, act.get("type") or "", day_idx))
+    ranges.sort(key=lambda x: x[0])
+    for prev, curr in zip(ranges, ranges[1:]):
+        if curr[0] < prev[1]:
+            conflicts.append(f"D{curr[3]}: {prev[2]} and {curr[2]} have time overlap")
     if conflicts:
         return False, f"Time overlaps exist: {conflicts}"
     return True, None
