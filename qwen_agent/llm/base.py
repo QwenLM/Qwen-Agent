@@ -654,10 +654,10 @@ def _truncate_input_messages_roughly(messages: List[Message], max_tokens: int) -
 
         # ******* trunk this turn *******
         if len(indexed_messages1) == 1:
-            assert is_last_turn
-            # very long user
             idx, msg = indexed_messages1[0]
             msg = _truncate_message(msg=msg, max_tokens=message_tokens1[idx] - exceedance, keep_both_sides=True)
+            if msg is None and not is_last_turn:
+                return [], 0
             return [msg], 0
 
         indexed_messages1 = copy.deepcopy(indexed_messages1)
