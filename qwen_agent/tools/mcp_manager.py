@@ -326,7 +326,6 @@ class MCPClient:
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.sse import sse_client
         from mcp.client.stdio import stdio_client
-        from mcp.client.streamable_http import streamablehttp_client
         """Connect to an MCP server and retrieve the available tools."""
         # Save parameters
         self._last_mcp_server_name = mcp_server_name
@@ -338,7 +337,6 @@ class MCPClient:
                 sse_read_timeout = mcp_server.get('sse_read_timeout', 300)
                 logger.info(f'{mcp_server_name} sse_read_timeout: {sse_read_timeout}s')
                 if mcp_server.get('type', 'sse') == 'streamable-http':
-                    # streamable-http mode
                     """streamable-http mode mcp example:
                     {"mcpServers": {
                             "streamable-mcp-server": {
@@ -348,6 +346,7 @@ class MCPClient:
                         }
                     }
                     """
+                    from mcp.client.streamable_http import streamablehttp_client
                     headers = mcp_server.get('headers', {})
                     self._streams_context = streamablehttp_client(
                         url=url, headers=headers, sse_read_timeout=datetime.timedelta(seconds=sse_read_timeout))
@@ -373,16 +372,17 @@ class MCPClient:
                     f'Initializing a MCP stdio_client, if this takes forever, please check the config of this mcp server: {mcp_server_name}'
                 )
 
-            await self.session.initialize()
-            list_tools = await self.session.list_tools()
-            self.tools = list_tools.tools
-            try:
-                list_resources = await self.session.list_resources()  # Check if the server has resources
-                if list_resources.resources:
-                    self.resources = True
-            except Exception:
-                # logger.info(f"No list resources: {e}")
-                pass
+            capabilities = (await self.session.initialize()).capabilities
+            self.tools = []
+            if capabilities.tools is not None:
+                self.tools = (await self.session.list_tools()).tools
+
+            self.resources = False
+            if capabilities.resources is not None:
+                try:
+                    self.resources = bool((await self.session.list_resources()).resources)
+                except Exception:
+                    pass
         except Exception as e:
             logger.warning(f'Failed in connecting to MCP server: {e}')
             raise e
