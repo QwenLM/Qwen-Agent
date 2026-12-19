@@ -17,7 +17,9 @@ import os
 import pytest
 
 from qwen_agent.llm import get_chat_model
+from qwen_agent.llm.base import _truncate_input_messages_roughly
 from qwen_agent.llm.schema import Message
+from qwen_agent.utils.tokenization_qwen import tokenizer
 
 functions = [{
     'name': 'image_gen',
@@ -33,6 +35,28 @@ functions = [{
         'required': ['prompt'],
     }
 }]
+
+
+def test_truncate_consecutive_user_messages():
+    document = Message(role='user', content='Start ' + 'detail ' * 100 + 'end')
+    question = Message(role='user', content='What is the main point?')
+    budget = 32
+
+    result = _truncate_input_messages_roughly([document, question], max_tokens=budget)
+
+    assert len(result) == 2
+    assert result[0].content.startswith('Start') and result[0].content.endswith('end')
+    assert result[1] == question
+    assert sum(tokenizer.count_tokens(message.content) for message in result) <= budget
+
+
+def test_truncate_consecutive_user_messages_with_image():
+    document = Message(role='user', content=[{'image': 'screen.png'}, {'text': 'detail ' * 100}])
+    question = Message(role='user', content='What is the main point?')
+
+    result = _truncate_input_messages_roughly([document, question], max_tokens=32)
+    assert result[-1] == question
+    assert all(isinstance(message, Message) for message in result)
 
 
 @pytest.mark.parametrize('functions', [None, functions])
