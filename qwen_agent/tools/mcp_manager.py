@@ -377,15 +377,36 @@ class MCPClient:
             list_tools = await self.session.list_tools()
             self.tools = list_tools.tools
             try:
-                list_resources = await self.session.list_resources()  # Check if the server has resources
-                if list_resources.resources:
+                # Discovery only needs the first available resource, even if the first page is empty.
+                async for _ in self._iter_resources():
                     self.resources = True
+                    break
             except Exception:
                 # logger.info(f"No list resources: {e}")
                 pass
         except Exception as e:
             logger.warning(f'Failed in connecting to MCP server: {e}')
             raise e
+
+    async def _iter_resources(self):
+        page = await self.session.list_resources()
+        # MCP 2.x exposes next_cursor and accepts the cursor through params.
+        use_params = hasattr(page, 'next_cursor')
+        seen_cursors = set()
+        while True:
+            for resource in page.resources:
+                yield resource
+            cursor = page.next_cursor if use_params else page.nextCursor
+            if cursor is None:
+                return
+            if cursor in seen_cursors:
+                raise ValueError('Repeated cursor in MCP resources/list response')
+            seen_cursors.add(cursor)
+            if use_params:
+                from mcp.types import PaginatedRequestParams
+                page = await self.session.list_resources(params=PaginatedRequestParams(cursor=cursor))
+            else:
+                page = await self.session.list_resources(cursor=cursor)
 
     async def reconnect(self):
         # Create a new MCPClient and connect
@@ -421,12 +442,8 @@ class MCPClient:
                 return f'Session reconnect (client creation) exception: {e3}'
         if tool_name == 'list_resources':
             try:
-                list_resources = await self.session.list_resources()
-                if list_resources.resources:
-                    resources_str = '\n\n'.join(str(resource) for resource in list_resources.resources)
-                else:
-                    resources_str = 'No resources found'
-                return resources_str
+                resources = [str(resource) async for resource in self._iter_resources()]
+                return '\n\n'.join(resources) if resources else 'No resources found'
             except Exception as e:
                 logger.info(f'No list resources: {e}')
                 return f'Error: {e}'
