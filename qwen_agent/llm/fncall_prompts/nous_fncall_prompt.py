@@ -79,7 +79,7 @@ class NousFnCallPrompt(BaseFnCallPrompt):
             elif role == FUNCTION:
                 assert isinstance(content, list)
                 content = [ContentItem(text='<tool_response>\n')] + content + [ContentItem(text='\n</tool_response>')]
-                if messages[-1].role == USER:
+                if messages and messages[-1].role == USER:
                     messages[-1].content.append(ContentItem(text='\n'))
                     messages[-1].content.extend(content)
                 else:
@@ -144,6 +144,7 @@ class NousFnCallPrompt(BaseFnCallPrompt):
                     # assert len(_item_text) == 2
                     new_content.append(ContentItem(text='</think>'.join(_item_text[:-1]) + '</think>'))
                     item_text = _item_text[-1]
+                    thought_in_content = False
 
                 i = item_text.find('<tool_call>')
                 # If no function call:
@@ -208,7 +209,8 @@ class NousFnCallPrompt(BaseFnCallPrompt):
                             else:
                                 # TODO: support more flexible params
                                 code = _s.replace('</code>', '')
-                                fn['arguments']['code'] = code
+                                if isinstance(fn, dict) and isinstance(fn.get('arguments'), dict):
+                                    fn['arguments']['code'] = code
                     else:
                         try:
                             fn = json5.loads(one_tool_call_txt[0].strip())
@@ -228,7 +230,7 @@ class NousFnCallPrompt(BaseFnCallPrompt):
                                     ),
                                     extra=_extra,
                                 ))
-                    if fn and 'name' in fn and 'arguments' in fn:
+                    if isinstance(fn, dict) and 'name' in fn and 'arguments' in fn:
                         _extra = copy.deepcopy(extra) if extra else {}
                         _extra['function_id'] = str(tool_id)
                         tool_id += 1
