@@ -297,9 +297,9 @@ def postprocess_page_content(page_content: list) -> list:
     for p in page_content:
         repetitive = False
         if 'text' in p:
+            x0, y0, x1, y1 = p['obj'].bbox
             for t in table_obj:
-                if t.bbox[0] <= p['obj'].bbox[0] and p['obj'].bbox[1] <= t.bbox[1] and t.bbox[2] <= p['obj'].bbox[
-                        2] and p['obj'].bbox[3] <= t.bbox[3]:
+                if t.bbox[0] <= x0 and t.bbox[1] <= y0 and x1 <= t.bbox[2] and y1 <= t.bbox[3]:
                     repetitive = True
                     break
 
