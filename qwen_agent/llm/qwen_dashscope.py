@@ -122,10 +122,13 @@ class QwenChatAtDS(BaseFnCallModel):
                     for tc in tool_calls:
                         if full_tool_calls and (not tc['id'] or
                                                 tc['id'] == full_tool_calls[-1]['extra']['function_id']):
-                            if tc['function'].get('name', ''):
-                                full_tool_calls[-1].function_call['name'] += tc['function']['name']
-                            if tc['function'].get('arguments', ''):
-                                full_tool_calls[-1].function_call['arguments'] += tc['function']['arguments']
+                            previous = full_tool_calls[-1]
+                            previous_function = previous.function_call
+                            updated_function = FunctionCall(
+                                name=previous_function.name + (tc['function'].get('name') or ''),
+                                arguments=previous_function.arguments + (tc['function'].get('arguments') or ''),
+                            )
+                            full_tool_calls[-1] = previous.model_copy(update={'function_call': updated_function})
                         else:
                             full_tool_calls.append(
                                 Message(role=ASSISTANT,
