@@ -13,6 +13,16 @@
 # limitations under the License.
 
 from qwen_agent.tools import SimpleDocParser
+from qwen_agent.tools.simple_doc_parser import postprocess_page_content
+
+
+def test_pdf_table_only_removes_contained_text():
+    from pdfminer.layout import LTComponent
+
+    table = {'table': 'cell', 'obj': LTComponent((10, 10, 80, 80))}
+    inside = {'text': 'cell', 'obj': LTComponent((15, 20, 50, 30))}
+    crossing = {'text': 'caption', 'obj': LTComponent((15, 5, 90, 15))}
+    assert postprocess_page_content([table, inside, crossing]) == [{'table': 'cell'}, {'text': 'caption'}]
 
 
 def test_simple_doc_parser():
