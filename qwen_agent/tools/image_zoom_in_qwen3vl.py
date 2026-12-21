@@ -121,7 +121,7 @@ class ImageZoomInToolQwen3VL(BaseToolWithFileAccess):
             new_height = new_bottom - new_top
             new_width = new_right - new_left
 
-            if new_height > 32 and new_width > 32:
+            if new_height >= 32 and new_width >= 32:
                 return [new_left, new_top, new_right, new_bottom]
         return [left, top, right, bottom]
 
