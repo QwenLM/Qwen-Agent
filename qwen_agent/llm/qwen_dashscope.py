@@ -97,10 +97,11 @@ class QwenChatAtDS(BaseFnCallModel):
     def _delta_stream_output(response) -> Iterator[List[Message]]:
         for chunk in response:
             if chunk.status_code == HTTPStatus.OK:
+                message = chunk.output.choices[0].message
                 yield [
                     Message(role=ASSISTANT,
-                            content=chunk.output.choices[0].message.content,
-                            reasoning_content=chunk.output.choices[0].message.reasoning_content,
+                            content=message.content,
+                            reasoning_content=message.get('reasoning_content'),
                             extra={'model_service_info': chunk})
                 ]
             else:
