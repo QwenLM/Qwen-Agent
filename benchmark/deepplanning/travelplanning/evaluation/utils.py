@@ -69,16 +69,19 @@ def parse_time_hhmm(t: Optional[str]) -> Optional[time]:
         return None
 
 
-def parse_time_slot(slot: Optional[str]) -> Tuple[Optional[time], Optional[time]]:
-    """Parse time slot string (e.g., '09:00-17:00') to time objects."""
+def _split_time_slot(slot: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
     if not slot or not isinstance(slot, str):
         return None, None
     m = re.match(r"\s*(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})\s*", slot)
     if not m:
         return None, None
-    start = parse_time_hhmm(m.group(1))
-    end = parse_time_hhmm(m.group(2))
-    return start, end
+    return m.group(1), m.group(2)
+
+
+def parse_time_slot(slot: Optional[str]) -> Tuple[Optional[time], Optional[time]]:
+    """Parse time slot string (e.g., '09:00-17:00') to time objects."""
+    start, end = _split_time_slot(slot)
+    return parse_time_hhmm(start), parse_time_hhmm(end)
 
 
 def is_within_business_hours(slot_start: time, slot_end: time, open_t: time, close_t: time) -> bool:
@@ -103,13 +106,21 @@ def is_within_business_hours(slot_start: time, slot_end: time, open_t: time, clo
     return in_night or in_morning
 
 
+def _time_to_minutes(value: Optional[str]) -> Optional[int]:
+    # datetime.time cannot represent 24:00, but elapsed minutes can.
+    if value == "24:00":
+        return 24 * 60
+    t = parse_time_hhmm(value)
+    return t.hour * 60 + t.minute if t is not None else None
+
+
 def slot_to_minutes(slot: Optional[str]) -> Tuple[Optional[int], Optional[int]]:
     """Convert time slot to minutes since midnight."""
-    start_t, end_t = parse_time_slot(slot)
-    if not start_t or not end_t:
+    start, end = _split_time_slot(slot)
+    start_m = _time_to_minutes(start)
+    end_m = _time_to_minutes(end)
+    if start_m is None or end_m is None:
         return None, None
-    start_m = start_t.hour * 60 + start_t.minute
-    end_m = end_t.hour * 60 + end_t.minute
     if end_m < start_m:
         end_m += 24 * 60  # Handle midnight crossover
     return start_m, end_m
