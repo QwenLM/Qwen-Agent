@@ -551,8 +551,17 @@ def build_text_completion_prompt(
 
 
 def encode_image_as_base64(path: str, max_short_side_length: int = -1) -> str:
-    from PIL import Image
-    image = Image.open(path)
+    from PIL import Image, ImageOps
+    with Image.open(path) as source:
+        # The outgoing JPEG has no EXIF metadata, so apply orientation to the pixels first.
+        image = ImageOps.exif_transpose(source)
+
+    # JPEG cannot carry transparency. Flatten before resizing to keep hidden
+    # background colors out of the foreground edges.
+    if 'A' in image.getbands() or 'transparency' in image.info:
+        rgba = image.convert('RGBA')
+        image = Image.new('RGB', rgba.size, 'white')
+        image.paste(rgba, mask=rgba.getchannel('A'))
 
     if (max_short_side_length > 0) and (min(image.size) > max_short_side_length):
         ori_size = image.size
