@@ -33,3 +33,22 @@ def test_local_photo_orientation(tmp_path, size, expected):
         assert encoded.size == expected
         assert max(encoded.getpixel((encoded.width // 2, encoded.height // 4))) < 10
         assert min(encoded.getpixel((encoded.width // 2, 3 * encoded.height // 4))) > 245
+
+
+@pytest.mark.parametrize('mode', ['RGBA', 'LA', 'P'])
+def test_transparent_diagram_keeps_foreground_visible(tmp_path, mode):
+    path = tmp_path / 'diagram.png'
+    if mode == 'P':
+        diagram = Image.new('P', (48, 24), 0)
+        diagram.putpalette([0, 0, 0, 0, 0, 0])
+        diagram.info['transparency'] = 0
+        ink = 1
+    else:
+        diagram = Image.new(mode, (48, 24))
+        ink = (0, 0, 0, 255) if mode == 'RGBA' else (0, 255)
+    diagram.paste(ink, (24, 0, 48, 24))
+    diagram.save(path)
+
+    with _encoded_image(path) as encoded:
+        assert min(encoded.getpixel((12, 12))) > 245
+        assert max(encoded.getpixel((36, 12))) < 10
