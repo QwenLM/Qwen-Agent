@@ -86,7 +86,7 @@ class QwenVLChatAtDS(BaseFnCallModel):
                                     if not v:
                                         continue
                                     if full_content and full_content[-1].text:
-                                        full_content[-1].text += v
+                                        full_content[-1] = ContentItem(text=full_content[-1].text + v)
                                     else:
                                         full_content.append(ContentItem(text=v))
                                 elif k == 'image':
@@ -98,10 +98,13 @@ class QwenVLChatAtDS(BaseFnCallModel):
                         for tc in tool_calls:
                             if full_tool_calls and (not tc['id'] or
                                                     tc['id'] == full_tool_calls[-1]['extra']['function_id']):
-                                if tc['function'].get('name', ''):
-                                    full_tool_calls[-1].function_call['name'] += tc['function']['name']
-                                if tc['function'].get('arguments', ''):
-                                    full_tool_calls[-1].function_call['arguments'] += tc['function']['arguments']
+                                name = tc['function'].get('name') or ''
+                                arguments = tc['function'].get('arguments') or ''
+                                if name or arguments:
+                                    last = full_tool_calls[-1]
+                                    call = FunctionCall(name=last.function_call.name + name,
+                                                        arguments=last.function_call.arguments + arguments)
+                                    full_tool_calls[-1] = last.model_copy(update={'function_call': call})
                             else:
                                 full_tool_calls.append(
                                     Message(role=ASSISTANT,
