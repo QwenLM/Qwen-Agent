@@ -4,6 +4,7 @@ Implements evaluation strategies for each hard constraint type
 """
 
 from typing import Dict, Any, Tuple, List, Optional, Union
+import math
 import re
 
 
@@ -566,7 +567,10 @@ def _eval_budget_constraint(constraint_data: Dict, plan: Dict, meta: Dict) -> Tu
     calculated_total = transportation_cost + accommodation_cost + meals_cost + attractions_cost
     
     # Check if budget is within limit
-    if calculated_total <= max_budget:
+    # Allow only tiny floating-point errors when summing decimal prices.
+    if calculated_total <= max_budget or math.isclose(
+        calculated_total, max_budget, rel_tol=0.0, abs_tol=1e-9
+    ):
         return (True, None)
     else:
         breakdown = (
