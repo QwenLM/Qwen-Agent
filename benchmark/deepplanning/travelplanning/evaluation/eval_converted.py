@@ -264,9 +264,22 @@ def evaluate_plans(
     Returns:
         dict: Evaluation summary with statistics
     """
-    # Set plans_dir and output_dir based on result_dir
-    plans_dir = result_dir / 'converted_plans'
-    output_dir = result_dir / 'evaluation'
+    return _evaluate_directories(
+        plans_dir=result_dir / 'converted_plans',
+        output_dir=result_dir / 'evaluation',
+        test_data_path=test_data_path,
+        database_dir=database_dir,
+        workers=workers,
+    )
+
+
+def _evaluate_directories(
+    plans_dir: Path,
+    output_dir: Path,
+    test_data_path: Path,
+    database_dir: Path,
+    workers: int,
+) -> Dict:
     # Create output directory
     output_dir.mkdir(parents=True, exist_ok=True)
     
@@ -294,10 +307,6 @@ def evaluate_plans(
         # Try without id_ prefix
         all_plan_files = list(plans_dir.glob('*_converted.json'))
     
-    if not all_plan_files:
-        print(f"⚠️  No plan files found in {plans_dir}")
-        return {'total': 0, 'success': 0, 'failed': 0, 'results': []}
-    
     # Filter plan files to only include those in the test data
     plan_files = []
     skipped_files = []
@@ -314,9 +323,12 @@ def evaluate_plans(
         else:
             skipped_files.append((plan_file.name, sample_id))
     
-    if not plan_files:
+    if not all_plan_files:
+        print(f"⚠️  No plan files found in {plans_dir}")
+    elif not plan_files:
         print(f"⚠️  No plan files match the test data samples in {plans_dir}")
-        return {'total': 0, 'success': 0, 'failed': 0, 'results': []}
+
+    delivery_rate = len(plan_files) / total_test_samples if total_test_samples > 0 else 0.0
     
     print(f"\n{'='*80}")
     print(f"📊 Evaluation Overview:")
@@ -325,7 +337,7 @@ def evaluate_plans(
     print(f"   - Plan files to evaluate (in test data): {len(plan_files)}")
     if skipped_files:
         print(f"   - Plan files skipped (not in test data): {len(skipped_files)}")
-    print(f"   - Delivery rate: {len(plan_files)/total_test_samples:.2%}")
+    print(f"   - Delivery rate: {delivery_rate:.2%}")
     print(f"🚀 Using {workers} threads for parallel processing")
     print(f"📂 Input Directory: {plans_dir}")
     print(f"📂 Output Directory: {output_dir}")
@@ -434,9 +446,6 @@ def evaluate_plans(
             'score': stats['sum_score'] / total_test_samples if total_test_samples > 0 else 0.0,
             'perfect_count': stats['perfect_count']
         }
-    
-    # Delivery rate
-    delivery_rate = len(plan_files) / total_test_samples if total_test_samples > 0 else 0.0
     
     # Count error occurrences
     error_stats = {}
@@ -593,7 +602,7 @@ if __name__ == "__main__":
     
     args = parser.parse_args()
     
-    result = evaluate_plans(
+    result = _evaluate_directories(
         plans_dir=args.plans_dir,
         output_dir=args.output_dir,
         test_data_path=args.test_data,
