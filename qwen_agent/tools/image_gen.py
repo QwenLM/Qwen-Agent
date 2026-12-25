@@ -43,6 +43,7 @@ class ImageGen(BaseTool):
             raise ValueError('llm_cfg is required!')
         self.llm = get_chat_model(llm_cfg)
         self.size = self.cfg.get('size', '1024*1024')
+        self.stream = self.cfg.get('stream', True)
 
     def call(self, params: Union[str, dict], **kwargs) -> List[ContentItem]:
         if isinstance(params, str):
@@ -51,5 +52,8 @@ class ImageGen(BaseTool):
         messages = [Message(role=USER, content=[ContentItem(text=params['prompt'])])]
         kwargs.pop('messages')
 
-        *_, last = self.llm.chat(messages=messages)
+        if self.stream:
+            *_, last = self.llm.chat(messages=messages)
+        else:
+            last = self.llm.chat(messages=messages, stream=False)
         return last[-1]['content']
