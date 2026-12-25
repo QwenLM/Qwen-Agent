@@ -198,21 +198,27 @@ class QwenVLChatAtDS(BaseFnCallModel):
                                                          stream=False,
                                                          **generate_cfg)
         if response.status_code == HTTPStatus.OK:
-            full_content = response.output.choices[0].message.content[0]['text']
-            if 'reasoning_content' in response.output.choices[0].message:
-                full_reasoning_content = response.output.choices[0].message.reasoning_content
+            message = response.output.choices[0].message
+            if self.support_multimodal_output:
+                # Image-generating models return image URLs, not necessarily text.
+                full_content = [
+                    ContentItem(**{key: value})
+                    for item in message.content
+                    for key, value in item.items()
+                    if key in ('text', 'image') and value is not None
+                ]
+            else:
+                full_content = [ContentItem(text=message.content[0]['text'])]
+            if 'reasoning_content' in message:
+                full_reasoning_content = message.reasoning_content
                 return [
                     Message(role=ASSISTANT,
-                            content=[ContentItem(text=full_content)],
+                            content=full_content,
                             reasoning_content=full_reasoning_content,
                             extra={'model_service_info': response})
                 ]
             else:
-                return [
-                    Message(role=ASSISTANT,
-                            content=[ContentItem(text=full_content)],
-                            extra={'model_service_info': response})
-                ]
+                return [Message(role=ASSISTANT, content=full_content, extra={'model_service_info': response})]
         else:
             raise ModelServiceError(code=response.code,
                                     message=response.message,
