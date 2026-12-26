@@ -9,7 +9,8 @@
 # ============================================
 
 set -e  # Exit immediately if a command exits with a non-zero status
-cd "$(dirname "$0")"
+BASE_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$BASE_DIR"
 
 # ============================================
 # Configuration
@@ -32,7 +33,6 @@ MAX_LLM_CALLS="${BENCHMARK_MAX_LLM_CALLS:-${SHOPPING_MAX_LLM_CALLS:-400}}"
 # For a single model: SHOPPING_AGENT_MODEL="qwen-plus"
 # For multiple models: SHOPPING_AGENT_MODEL="qwen-plus qwen3-max gpt-4o-2024-11-20"
 SHOPPING_AGENT_MODEL="${BENCHMARK_MODEL:-${SHOPPING_AGENT_MODEL:-qwen-plus}}"
-BASE_DIR=$(dirname "$0")
 
 # ============================================
 # Helper Functions
