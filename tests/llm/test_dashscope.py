@@ -1,18 +1,21 @@
 # Copyright 2023 The Qwen team, Alibaba Group. All rights reserved.
-# 
+#
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
-# 
+#
 #    http://www.apache.org/licenses/LICENSE-2.0
-# 
+#
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from unittest.mock import patch
+
 import pytest
+from dashscope.api_entities.dashscope_response import MultiModalConversationOutput, MultiModalConversationResponse
 
 from qwen_agent.llm import ModelServiceError, get_chat_model
 from qwen_agent.llm.schema import Message
@@ -33,6 +36,29 @@ functions = [{
     },
     'args_format': '参数为json格式'
 }]
+
+
+@pytest.mark.parametrize('stream', [True, False])
+@pytest.mark.parametrize('model', ['qwen-audio-turbo-latest', 'qwen-vl-max'])
+def test_dashscope_audio_input(model, stream):
+    llm = get_chat_model({'model': model, 'generate_cfg': {'use_raw_api': False}})
+    audio = {'audio': 'https://example.com/welcome.mp3'}
+    prompt = {'text': 'What is the speaker saying?'}
+    messages = [{'role': 'user', 'content': [audio, prompt]}]
+    output = MultiModalConversationOutput(choices=[{'message': {'role': 'assistant', 'content': [{'text': 'Hi'}]}}])
+    response = MultiModalConversationResponse(status_code=200, output=output)
+
+    with patch('dashscope.MultiModalConversation.call', return_value=iter([response]) if stream else response) as call:
+        result = llm.chat(messages=messages, stream=stream)
+        if stream:
+            list(result)
+
+    content = call.call_args.kwargs['messages'][-1]['content']
+    if model == 'qwen-audio-turbo-latest':
+        assert content == [audio, prompt]
+    else:
+        assert audio not in content
+        assert prompt in content
 
 
 @pytest.mark.parametrize('functions', [None, functions])
