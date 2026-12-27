@@ -455,6 +455,8 @@ class MCPClient:
             for content in response.content:
                 if content.type == 'text':
                     texts.append(content.text)
+                elif content.type == 'resource' and isinstance(content.resource, TextResourceContents):
+                    texts.append(content.resource.text)
             if texts:
                 return '\n\n'.join(texts)
             else:
