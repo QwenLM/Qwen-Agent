@@ -36,6 +36,14 @@ def clean_paragraph(text):
     return text
 
 
+def escape_md_table_cell(text: str) -> str:
+    # A raw pipe splits the cell and a raw newline ends the row, so both are
+    # escaped before a native table row is rendered as a Markdown line.
+    text = text.replace('\\', '\\\\')
+    text = text.replace('|', '\\|')
+    return text.replace('\r\n', '<br>').replace('\r', '<br>').replace('\n', '<br>')
+
+
 class DocParserError(Exception):
 
     def __init__(self,
@@ -69,7 +77,7 @@ def parse_word(docx_path: str, extract_image: bool = False):
     for table in doc.tables:
         tbl = []
         for row in table.rows:
-            tbl.append('|' + '|'.join([cell.text for cell in row.cells]) + '|')
+            tbl.append('|' + '|'.join([escape_md_table_cell(cell.text) for cell in row.cells]) + '|')
         tbl = '\n'.join(tbl)
         content.append({'table': tbl})
 
@@ -106,7 +114,7 @@ def parse_ppt(path: str, extract_image: bool = False):
             if shape.has_table:
                 tbl = []
                 for row_number, row in enumerate(shape.table.rows):
-                    tbl.append('|' + '|'.join([cell.text for cell in row.cells]) + '|')
+                    tbl.append('|' + '|'.join([escape_md_table_cell(cell.text) for cell in row.cells]) + '|')
                 tbl = '\n'.join(tbl)
                 page['content'].append({'table': tbl})
         doc.append(page)
