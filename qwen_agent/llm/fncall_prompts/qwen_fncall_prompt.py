@@ -115,15 +115,21 @@ class QwenFnCallPrompt(BaseFnCallPrompt):
                                     function_choice: Union[Literal['auto'], str] = 'auto',
                                     **kwargs) -> List[Message]:
         messages = copy.deepcopy(messages)
+        if not messages:
+            return []
 
         # Prepend a prefix for function_choice:
         if function_choice not in ('auto', 'none'):
-            if messages and messages[0].content:
-                output = messages[0].content[0].text
+            for msg in messages:
+                if not msg.content:
+                    continue
+                output = msg.content[0].text
+                if not output:
+                    continue
                 if output.lstrip().startswith(FN_ARGS):
                     # Prepend this prefix only if the model correctly completes it
-                    output = f'{FN_NAME}: {function_choice}\n' + output
-                messages[0].content[0].text = output
+                    msg.content[0].text = f'{FN_NAME}: {function_choice}\n' + output
+                break
 
         # Remove ': ' brought by continued generation of function calling
         last_msg = messages[-1].content
@@ -145,6 +151,10 @@ class QwenFnCallPrompt(BaseFnCallPrompt):
             if role in (SYSTEM, USER):
                 new_messages.append(Message(role=role, content=content, extra=extra))
                 continue
+
+            if msg.reasoning_content:
+                new_messages.append(
+                    Message(role=role, content='', reasoning_content=msg.reasoning_content, extra=extra))
 
             new_content = []
             for item in content:
