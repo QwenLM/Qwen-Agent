@@ -121,6 +121,7 @@ class TextChatAtOAI(BaseFnCallModel):
                 full_response = ''
                 full_reasoning_content = ''
                 full_tool_calls = []
+                tool_calls_by_index = {}
                 for chunk in response:
                     if chunk.choices:
                         if hasattr(chunk.choices[0].delta,
@@ -130,19 +131,25 @@ class TextChatAtOAI(BaseFnCallModel):
                             full_response += chunk.choices[0].delta.content
                         if hasattr(chunk.choices[0].delta, 'tool_calls') and chunk.choices[0].delta.tool_calls:
                             for tc in chunk.choices[0].delta.tool_calls:
-                                if full_tool_calls and (not tc.id or
-                                                        tc.id == full_tool_calls[-1]['extra']['function_id']):
+                                tc_index = getattr(tc, 'index', None)
+                                target = (tool_calls_by_index.get(tc_index) if tc_index is not None else None)
+                                if target is None and tc_index is None and full_tool_calls and (
+                                        not tc.id or tc.id == full_tool_calls[-1]['extra']['function_id']):
+                                    target = full_tool_calls[-1]
+                                if target is not None:
                                     if tc.function.name:
-                                        full_tool_calls[-1].function_call['name'] += tc.function.name
+                                        target.function_call['name'] += tc.function.name
                                     if tc.function.arguments:
-                                        full_tool_calls[-1].function_call['arguments'] += tc.function.arguments
+                                        target.function_call['arguments'] += tc.function.arguments
                                 else:
-                                    full_tool_calls.append(
-                                        Message(role=ASSISTANT,
-                                                content='',
-                                                function_call=FunctionCall(name=tc.function.name,
-                                                                           arguments=tc.function.arguments),
-                                                extra={'function_id': tc.id}))
+                                    target = Message(role=ASSISTANT,
+                                                     content='',
+                                                     function_call=FunctionCall(name=tc.function.name,
+                                                                                arguments=tc.function.arguments),
+                                                     extra={'function_id': tc.id})
+                                    full_tool_calls.append(target)
+                                    if tc_index is not None:
+                                        tool_calls_by_index[tc_index] = target
 
                         res = []
                         if full_reasoning_content:
