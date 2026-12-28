@@ -14,7 +14,7 @@
 
 from typing import Dict, List, Optional, Tuple
 
-from qwen_agent.settings import DEFAULT_RAG_SEARCHERS
+from qwen_agent.settings import DEFAULT_MAX_REF_TOKEN, DEFAULT_RAG_SEARCHERS
 from qwen_agent.tools.base import TOOL_REGISTRY, register_tool
 from qwen_agent.tools.doc_parser import Record
 from qwen_agent.tools.search_tools.base_search import BaseSearch
@@ -31,6 +31,16 @@ class HybridSearch(BaseSearch):
         if self.name in self.rag_searchers:
             raise ValueError(f'{self.name} can not be in `rag_searchers` = {self.rag_searchers}')
         self.search_objs = [TOOL_REGISTRY[name](cfg) for name in self.rag_searchers]
+
+    def get_topk(self,
+                 chunk_and_score: List[Tuple[str, int, float]],
+                 docs: List[Record],
+                 max_ref_token: int = DEFAULT_MAX_REF_TOKEN) -> list:
+        # Every ranked chunk receives a positive reciprocal rank. If all searchers
+        # abstained, share the budget instead of spending it in document order.
+        if 1 < len(docs) <= max_ref_token and chunk_and_score and chunk_and_score[0][2] == 0:
+            return self._get_the_front_part(docs, max_ref_token)
+        return super().get_topk(chunk_and_score, docs, max_ref_token)
 
     def sort_by_scores(self, query: str, docs: List[Record], **kwargs) -> List[Tuple[str, int, float]]:
         chunk_and_score_list = []
