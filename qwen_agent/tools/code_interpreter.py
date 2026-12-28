@@ -22,13 +22,13 @@ import queue
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
 import time
 import uuid
-import socket
-
+from contextlib import suppress
 from pathlib import Path
 from typing import Dict, List, Optional, Union
 
@@ -128,12 +128,24 @@ class CodeInterpreter(BaseToolWithFileAccess):
             kc = _KERNEL_CLIENTS[kernel_id]
         else:
             kc, container_id = self._start_kernel(kernel_id)
-            with open(INIT_CODE_FILE) as fin:
-                start_code = fin.read()
-                container_font_path = f'{self.container_work_dir}/{os.path.basename(ALIB_FONT_FILE)}'
-                start_code = start_code.replace('{{M6_FONT_PATH}}', repr(container_font_path)[1:-1])
-                start_code += '\n%xmode Minimal'
-            logger.info(self._execute_code(kc, start_code))
+            try:
+                with open(INIT_CODE_FILE) as fin:
+                    start_code = fin.read()
+                    container_font_path = f'{self.container_work_dir}/{os.path.basename(ALIB_FONT_FILE)}'
+                    start_code = start_code.replace('{{M6_FONT_PATH}}', repr(container_font_path)[1:-1])
+                    start_code += '\n%xmode Minimal'
+                logger.info(self._execute_code(kc, start_code))
+            except BaseException:
+                # Neither the destructor nor the exit handler can see this kernel yet.
+                with suppress(Exception):
+                    kc.shutdown()
+                with suppress(Exception):
+                    kc.stop_channels()
+                try:
+                    subprocess.run(['docker', 'rm', '-f', container_id], timeout=10, capture_output=True, check=True)
+                except (OSError, subprocess.SubprocessError):
+                    logger.warning('Could not remove container %s after kernel init failed', container_id)
+                raise
             _KERNEL_CLIENTS[kernel_id] = kc
             _DOCKER_CONTAINERS[kernel_id] = container_id
 
