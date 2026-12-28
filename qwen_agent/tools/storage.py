@@ -69,8 +69,10 @@ class Storage(BaseTool):
             return self.get(key)
         elif operate == 'delete':
             return self.delete(key)
-        else:
+        elif operate == 'scan':
             return self.scan(key)
+        else:
+            raise ValueError(f"Unknown operate '{operate}'. Expected one of: put, get, delete, scan.")
 
     def put(self, key: str, value: str, path: Optional[str] = None) -> str:
         path = path or self.root
