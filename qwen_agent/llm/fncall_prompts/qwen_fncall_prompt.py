@@ -390,9 +390,26 @@ def remove_trailing_comment_of_fn_args(fn_args: str):
     fn_args = fn_args.strip()
 
     if fn_args.startswith('{'):
-        k = fn_args.rfind('}')
-        if k > 0:
-            fn_args = fn_args[:k + 1]
+        depth = 0
+        in_string = False
+        escaped = False
+        for index, char in enumerate(fn_args):
+            if in_string:
+                if escaped:
+                    escaped = False
+                elif char == '\\':
+                    escaped = True
+                elif char == '"':
+                    in_string = False
+            elif char == '"':
+                in_string = True
+            elif char == '{':
+                depth += 1
+            elif char == '}':
+                depth -= 1
+                if depth == 0:
+                    fn_args = fn_args[:index + 1]
+                    break
 
     if fn_args.startswith('```'):
         k = fn_args.rfind('\n```')
