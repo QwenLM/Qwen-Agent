@@ -13,6 +13,32 @@
 # limitations under the License.
 
 from qwen_agent.tools import HybridSearch
+from qwen_agent.tools.doc_parser import Chunk, Record
+
+
+def test_hybrid_search_shares_budget_only_when_no_searcher_ranks_chunks():
+    def document(url, words):
+        chunks = [
+            Chunk(content=word, token=1, metadata={'source': url, 'chunk_id': i})
+            for i, word in enumerate(words)
+        ]
+        return Record(url=url, title='', raw=chunks)
+
+    docs = [document('one', ['red', 'blue']), document('two', ['green', 'gold'])]
+    tool = HybridSearch({'rag_searchers': ['keyword_search', 'front_page_search']})
+
+    # Summary requests have no keywords and front-page search skips multi-document input.
+    assert tool.call({'query': 'summary'}, docs=docs, max_ref_token=2) == [
+        {'url': 'one', 'text': ['red']},
+        {'url': 'two', 'text': ['green']},
+    ]
+    assert tool.call({'query': 'gold'}, docs=docs, max_ref_token=1) == [
+        {'url': 'two', 'text': ['gold']},
+    ]
+    # Dividing a single token between two documents would give both zero.
+    assert tool.call({'query': 'summary'}, docs=docs, max_ref_token=1) == [
+        {'url': 'one', 'text': ['red']},
+    ]
 
 
 def test_hybrid_search():
