@@ -112,17 +112,19 @@ def get_basename_from_url(path_or_url: str) -> str:
         # "C:\\a\\b\\c" -> "C:/a/b/c"
         path_or_url = path_or_url.replace('\\', '/')
 
+    parsed = urllib.parse.urlparse(path_or_url)
     # "/mnt/a/b/c" -> "c"
     # "https://github.com/here?k=v" -> "here"
-    # "https://github.com/" -> ""
-    basename = urllib.parse.urlparse(path_or_url).path
-    basename = os.path.basename(basename)
-    basename = urllib.parse.unquote(basename)
-    basename = basename.strip()
+    basename = os.path.basename(parsed.path)
+    basename = urllib.parse.unquote(basename).strip()
 
-    # "https://github.com/" -> "" -> "github.com"
     if not basename:
-        basename = [x.strip() for x in path_or_url.split('/') if x.strip()][-1]
+        # Root URLs resolve to the host; local root paths have no basename.
+        if parsed.netloc:
+            basename = parsed.hostname or parsed.netloc
+        else:
+            segments = [x.strip() for x in parsed.path.split('/') if x.strip()]
+            basename = segments[-1] if segments else ''
 
     return basename
 
