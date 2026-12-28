@@ -71,6 +71,8 @@ class QwenVLChatAtDS(BaseFnCallModel):
         full_audio = ''  # Only one audio in one response
         full_reasoning_content = ''
         full_tool_calls = []
+        tool_call_index_map = {}
+        tool_call_indices = []
         res = []
         for chunk in response:
             # print(chunk)
@@ -96,22 +98,43 @@ class QwenVLChatAtDS(BaseFnCallModel):
                     tool_calls = chunk.output.choices[0].message.get('tool_calls', None)
                     if tool_calls:
                         for tc in tool_calls:
-                            if full_tool_calls and (not tc['id'] or
-                                                    tc['id'] == full_tool_calls[-1]['extra']['function_id']):
+                            idx = tc.get('index')
+                            tc_id = tc.get('id')
+                            target_idx = None
+                            if idx is not None:
+                                if idx in tool_call_index_map:
+                                    mapped = tool_call_index_map[idx]
+                                    existing_id = full_tool_calls[mapped]['extra']['function_id']
+                                    if not (tc_id and existing_id and tc_id != existing_id):
+                                        target_idx = mapped
+                            elif tc_id:
+                                for i, msg in enumerate(full_tool_calls):
+                                    if msg['extra']['function_id'] == tc_id:
+                                        target_idx = i
+                                        break
+                            elif full_tool_calls:
+                                target_idx = len(full_tool_calls) - 1
+
+                            if target_idx is not None:
+                                if tc_id and not full_tool_calls[target_idx]['extra']['function_id']:
+                                    full_tool_calls[target_idx]['extra']['function_id'] = tc_id
                                 if tc['function'].get('name', ''):
-                                    full_tool_calls[-1].function_call['name'] += tc['function']['name']
+                                    full_tool_calls[target_idx].function_call['name'] += tc['function']['name']
                                 if tc['function'].get('arguments', ''):
-                                    full_tool_calls[-1].function_call['arguments'] += tc['function']['arguments']
+                                    full_tool_calls[target_idx].function_call['arguments'] += tc['function']['arguments']
                             else:
+                                if idx is not None:
+                                    tool_call_index_map[idx] = len(full_tool_calls)
+                                tool_call_indices.append(idx)
                                 full_tool_calls.append(
                                     Message(role=ASSISTANT,
                                             content='',
-                                            function_call=FunctionCall(name=tc['function'].get('name', ''),
-                                                                       arguments=tc['function'].get('arguments', '')),
+                                            function_call=FunctionCall(name=tc['function'].get('name') or '',
+                                                                       arguments=tc['function'].get('arguments') or ''),
                                             extra={
                                                 'model_service_info': json.loads(str(chunk)),
                                                 'model': self.model,
-                                                'function_id': tc['id']
+                                                'function_id': tc_id
                                             }))
                     res = []
                     if full_reasoning_content:
@@ -133,7 +156,10 @@ class QwenVLChatAtDS(BaseFnCallModel):
                                         'model': self.model
                                     }))
                     if full_tool_calls:
-                        res += full_tool_calls
+                        if all(i is not None for i in tool_call_indices):
+                            res += [m for _, m in sorted(zip(tool_call_indices, full_tool_calls), key=lambda x: x[0])]
+                        else:
+                            res += full_tool_calls
                     yield res
             else:
                 raise ModelServiceError(code=chunk.code,

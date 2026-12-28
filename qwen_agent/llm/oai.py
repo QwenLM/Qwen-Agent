@@ -121,6 +121,8 @@ class TextChatAtOAI(BaseFnCallModel):
                 full_response = ''
                 full_reasoning_content = ''
                 full_tool_calls = []
+                tool_call_index_map = {}
+                tool_call_indices = []
                 for chunk in response:
                     if chunk.choices:
                         if hasattr(chunk.choices[0].delta,
@@ -130,19 +132,40 @@ class TextChatAtOAI(BaseFnCallModel):
                             full_response += chunk.choices[0].delta.content
                         if hasattr(chunk.choices[0].delta, 'tool_calls') and chunk.choices[0].delta.tool_calls:
                             for tc in chunk.choices[0].delta.tool_calls:
-                                if full_tool_calls and (not tc.id or
-                                                        tc.id == full_tool_calls[-1]['extra']['function_id']):
+                                idx = getattr(tc, 'index', None)
+                                tc_id = tc.id
+                                target_idx = None
+                                if idx is not None:
+                                    if idx in tool_call_index_map:
+                                        mapped = tool_call_index_map[idx]
+                                        existing_id = full_tool_calls[mapped]['extra']['function_id']
+                                        if not (tc_id and existing_id and tc_id != existing_id):
+                                            target_idx = mapped
+                                elif tc_id:
+                                    for i, msg in enumerate(full_tool_calls):
+                                        if msg['extra']['function_id'] == tc_id:
+                                            target_idx = i
+                                            break
+                                elif full_tool_calls:
+                                    target_idx = len(full_tool_calls) - 1
+
+                                if target_idx is not None:
+                                    if tc_id and not full_tool_calls[target_idx]['extra']['function_id']:
+                                        full_tool_calls[target_idx]['extra']['function_id'] = tc_id
                                     if tc.function.name:
-                                        full_tool_calls[-1].function_call['name'] += tc.function.name
+                                        full_tool_calls[target_idx].function_call['name'] += tc.function.name
                                     if tc.function.arguments:
-                                        full_tool_calls[-1].function_call['arguments'] += tc.function.arguments
+                                        full_tool_calls[target_idx].function_call['arguments'] += tc.function.arguments
                                 else:
+                                    if idx is not None:
+                                        tool_call_index_map[idx] = len(full_tool_calls)
+                                    tool_call_indices.append(idx)
                                     full_tool_calls.append(
                                         Message(role=ASSISTANT,
                                                 content='',
-                                                function_call=FunctionCall(name=tc.function.name,
-                                                                           arguments=tc.function.arguments),
-                                                extra={'function_id': tc.id}))
+                                                function_call=FunctionCall(name=tc.function.name or '',
+                                                                           arguments=tc.function.arguments or ''),
+                                                extra={'function_id': tc_id}))
 
                         res = []
                         if full_reasoning_content:
@@ -153,7 +176,10 @@ class TextChatAtOAI(BaseFnCallModel):
                                 content=full_response,
                             ))
                         if full_tool_calls:
-                            res += full_tool_calls
+                            if all(i is not None for i in tool_call_indices):
+                                res += [m for _, m in sorted(zip(tool_call_indices, full_tool_calls), key=lambda x: x[0])]
+                            else:
+                                res += full_tool_calls
                         yield res
         except OpenAIError as ex:
             raise ModelServiceError(exception=ex)
