@@ -193,7 +193,10 @@ class DocParser(BaseTool):
                         # Define new chunk
                         overlap_txt = self._get_last_part(chunk)
                         if overlap_txt.strip():
-                            chunk = [f'[page: {str(chunk[-1][1])}]', overlap_txt]
+                            overlap_page = chunk[-1][1]
+                            chunk = [f'[page: {overlap_page}]', overlap_txt]
+                            if overlap_page != page_num:
+                                chunk.append(f'[page: {page_num}]')
                             has_para = False
                             available_token = parser_page_size - count_tokens(overlap_txt)
                         else:
