@@ -228,7 +228,7 @@ class NousFnCallPrompt(BaseFnCallPrompt):
                                     ),
                                     extra=_extra,
                                 ))
-                    if fn and 'name' in fn and 'arguments' in fn:
+                    if fn and 'name' in fn:
                         _extra = copy.deepcopy(extra) if extra else {}
                         _extra['function_id'] = str(tool_id)
                         tool_id += 1
@@ -238,7 +238,7 @@ class NousFnCallPrompt(BaseFnCallPrompt):
                                 content=[],
                                 function_call=FunctionCall(
                                     name=fn['name'],
-                                    arguments=json.dumps(fn['arguments'], ensure_ascii=False),
+                                    arguments=json.dumps(fn.get('arguments', {}), ensure_ascii=False),
                                 ),
                                 extra=_extra,
                             ))
