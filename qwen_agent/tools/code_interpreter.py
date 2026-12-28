@@ -203,13 +203,15 @@ class CodeInterpreter(BaseToolWithFileAccess):
     def _get_free_ports(self, n=5):
         ports = []
         sockets = []
-        for _ in range(n):
-            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            s.bind(('', 0))
-            ports.append(s.getsockname()[1])
-            sockets.append(s)
-        for s in sockets:
-            s.close()
+        try:
+            for _ in range(n):
+                s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                sockets.append(s)
+                s.bind(('', 0))
+                ports.append(s.getsockname()[1])
+        finally:
+            for s in sockets:
+                s.close()
         return ports
 
     def _start_kernel(self, kernel_id: str):
