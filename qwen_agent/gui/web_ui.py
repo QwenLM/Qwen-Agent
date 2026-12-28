@@ -234,11 +234,12 @@ class WebUI:
 
         if _input.files:
             for file in _input.files:
-                if file.mime_type.startswith('image/'):
+                mime_type = file.mime_type or ''
+                if mime_type.startswith('image/'):
                     _history[-1][CONTENT].append({IMAGE: 'file://' + file.path})
-                elif file.mime_type.startswith('audio/'):
+                elif mime_type.startswith('audio/'):
                     _history[-1][CONTENT].append({AUDIO: 'file://' + file.path})
-                elif file.mime_type.startswith('video/'):
+                elif mime_type.startswith('video/'):
                     _history[-1][CONTENT].append({VIDEO: 'file://' + file.path})
                 else:
                     _history[-1][CONTENT].append({FILE: file.path})
