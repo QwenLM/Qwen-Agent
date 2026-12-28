@@ -26,7 +26,7 @@ default_plan = """{"action1": "summarize", "action2": "outline", "action3": "exp
 
 
 def is_roman_numeral(s):
-    pattern = r'^(I|V|X|L|C|D|M)+'
+    pattern = r'^(?:I|V|X|L|C|D|M)+(?![A-Za-z])'
     match = re.match(pattern, s)
     return match is not None
 
