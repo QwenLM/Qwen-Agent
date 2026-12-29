@@ -57,7 +57,7 @@ PARAGRAPH_SPLIT_SYMBOL = '\n'
 
 
 def _escape_md_table_cell(text: str) -> str:
-    return text.replace('\\', '\\\\').replace('|', '\\|').replace('\r\n', '<br>').replace('\n', '<br>')
+    return text.replace('\\', '\\\\').replace('|', '\\|').replace('\r\n', '<br>').replace('\n', '<br>').replace('\v', '<br>')
 
 
 def parse_word(docx_path: str, extract_image: bool = False):

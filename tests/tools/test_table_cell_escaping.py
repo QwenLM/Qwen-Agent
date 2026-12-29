@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from docx import Document
 from pptx import Presentation
 from pptx.util import Inches
@@ -30,13 +31,14 @@ def test_docx_table_cells_are_escaped(tmp_path: Path):
     _assert_table(pages[0]["content"][0]["table"])
 
 
-def test_pptx_table_cells_are_escaped(tmp_path: Path):
+@pytest.mark.parametrize("line_break", ["\n", "\v"])
+def test_pptx_table_cells_are_escaped(tmp_path: Path, line_break: str):
     deck = Presentation()
     slide = deck.slides.add_slide(deck.slide_layouts[6])
     table = slide.shapes.add_table(3, 2, Inches(1), Inches(1), Inches(5), Inches(2)).table
     for row_index, row in enumerate(ROWS):
         for column_index, text in enumerate(row):
-            table.cell(row_index, column_index).text = text
+            table.cell(row_index, column_index).text = text.replace("\n", line_break)
     path = tmp_path / "sample.pptx"
     deck.save(path)
     pages = parse_ppt(str(path))
