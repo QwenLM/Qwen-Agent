@@ -41,9 +41,9 @@ class QwenChatAtDS(BaseFnCallModel):
         generate_cfg: dict,
     ) -> Iterator[List[Message]]:
         messages = [msg.model_dump() for msg in messages]
+        messages = self._conv_qwen_agent_messages_to_oai(messages)
         if messages[-1]['role'] == ASSISTANT:
             messages[-1]['partial'] = True
-        messages = self._conv_qwen_agent_messages_to_oai(messages)
         logger.debug(f'LLM Input: \n{pformat(messages, indent=2)}')
         logger.debug(f'LLM Input generate_cfg: \n{generate_cfg}')
         response = dashscope.Generation.call(
@@ -63,9 +63,9 @@ class QwenChatAtDS(BaseFnCallModel):
         generate_cfg: dict,
     ) -> List[Message]:
         messages = [msg.model_dump() for msg in messages]
+        messages = self._conv_qwen_agent_messages_to_oai(messages)
         if messages[-1]['role'] == ASSISTANT:
             messages[-1]['partial'] = True
-        messages = self._conv_qwen_agent_messages_to_oai(messages)
         logger.debug(f'LLM Input: \n{pformat(messages, indent=2)}')
         response = dashscope.Generation.call(
             self.model,
