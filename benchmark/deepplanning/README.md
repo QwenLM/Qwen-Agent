@@ -12,7 +12,7 @@ This benchmark evaluates AI agents on complex planning tasks across two domains:
 **Flexible Execution:**
 - **Unified Run (Recommended)**: You can run both domains together using the unified orchestrator. This documentation focuses on this unified workflow to help you reproduce the experimental results reported in our paper.
 - **Independent Run**: Each domain can also be run independently. For domain-specific details, please refer to their respective documentation:
-  - [`travelplanning/readme.md`](travelplanning/readme.md) - Travel domain details
+  - [`travelplanning/README.md`](travelplanning/README.md) - Travel domain details
   - [`shoppingplanning/README.md`](shoppingplanning/README.md) - Shopping domain details
 
 ## 🚀 Quick Start
@@ -159,8 +159,8 @@ bash run_all.sh
 - Cross-domain aggregation: `aggregated_results/{model}_aggregated.json`
 
 **For detailed domain-specific metrics and result interpretation:**
-- **Shopping Domain**: See [Shopping Results Documentation](shoppingplanning/README.md#step-7-view-results) for detailed explanation of match_rate, weighted_average_case_score, and per-level statistics
-- **Travel Domain**: See [Travel Results Documentation](travelplanning/readme.md#step-7-view-results) for detailed explanation of composite_score, case_acc, commonsense_score, and personalized_score
+- **Shopping Domain**: See [Shopping Results Documentation](shoppingplanning/README.md#-viewing-results) for detailed explanation of match_rate, weighted_average_case_score, and per-level statistics
+- **Travel Domain**: See [Travel Results Documentation](travelplanning/README.md#-viewing-results) for detailed explanation of composite_score, case_acc, commonsense_score, and personalized_score
 
 ### Aggregated Results Format
 
