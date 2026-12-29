@@ -1,11 +1,11 @@
 # Copyright 2023 The Qwen team, Alibaba Group. All rights reserved.
-# 
+#
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
-# 
+#
 #    http://www.apache.org/licenses/LICENSE-2.0
-# 
+#
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
@@ -28,6 +28,29 @@ def test_keyword_search():
 
     res = tool.call({'query': '这个模型要训练多久？'}, docs=[doc.split('。')], max_ref_token=100)
     print(res)
+
+
+def test_keyword_search_keeps_the_ranked_chunk_when_reusing_a_record():
+    tool = KeywordSearch()
+    saved, _ = tool.format_docs(['unrelated material'])
+    inline = 'quasar spectrum'
+    _, budget = tool.format_docs([inline])
+
+    result = tool.call({'query': 'quasar'}, docs=[inline, saved[0], 'garden plants'], max_ref_token=budget)
+
+    assert len(result) == 1
+    assert inline in result[0]['text'][0]
+    assert result[0]['url'] != saved[0].url
+
+
+def test_generated_urls_skip_reserved_names_and_keep_noncolliding_indices():
+    tool = KeywordSearch()
+    saved, _ = tool.format_docs(['zero', 'one', 'two', 'three', 'four'])
+    docs, _ = tool.format_docs([['new page'], 'another document', saved[0], saved[4]])
+
+    assert len({doc.url for doc in docs}) == len(docs)
+    assert [doc.url for doc in docs[1:]] == ['doc_1', 'doc_0', 'doc_4']
+    assert all(chunk.metadata['source'] == doc.url for doc in docs for chunk in doc.raw)
 
 
 if __name__ == '__main__':
