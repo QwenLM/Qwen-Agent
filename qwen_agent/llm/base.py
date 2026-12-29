@@ -220,7 +220,8 @@ class BaseChatModel(ABC):
         if self.use_raw_api:
             logger.debug('`use_raw_api` takes effect.')
             assert stream and (not delta_stream), '`use_raw_api` only support full stream!!!'
-            return self.raw_chat(messages=messages, functions=functions, stream=stream, generate_cfg=generate_cfg)
+            output = self.raw_chat(messages=messages, functions=functions, stream=stream, generate_cfg=generate_cfg)
+            return self._convert_messages_iterator_to_target_type(output, _return_message_type)
 
         if not fncall_mode:
             for k in ['parallel_function_calls', 'function_choice', 'thought_in_content']:
