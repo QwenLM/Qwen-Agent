@@ -178,7 +178,11 @@ class MCPManager:
                     "required": ["query"]
                 }
                 """
-                parameters = tool.inputSchema
+                parameters = getattr(tool, 'input_schema', None)
+                if parameters is None:
+                    parameters = getattr(tool, 'inputSchema', None)
+                if parameters is None:
+                    raise ValueError(f'MCP tool {tool.name} has no input schema')
                 # The required field in inputSchema may be empty and needs to be initialized.
                 if 'required' not in parameters:
                     parameters['required'] = []
@@ -230,9 +234,12 @@ class MCPManager:
                 try:
                     list_resource_templates = await client.session.list_resource_templates(
                     )  # Check if the server has resources tesmplate
-                    if list_resource_templates.resourceTemplates:
-                        resources_template_str = '\n'.join(
-                            str(template) for template in list_resource_templates.resourceTemplates)
+                    resource_templates = getattr(list_resource_templates, 'resource_templates', None)
+                    if resource_templates is None:
+                        resource_templates = getattr(list_resource_templates, 'resourceTemplates', [])
+
+                    if resource_templates:
+                        resources_template_str = '\n'.join(str(template) for template in resource_templates)
 
                 except Exception as e:
                     logger.info(f'Failed in listing MCP resource templates: {e}')
@@ -323,12 +330,8 @@ class MCPClient:
         self.client_id = None  # For replacing in MCPManager.clients
 
     async def connection_server(self, mcp_server_name, mcp_server):
-        from mcp import ClientSession, StdioServerParameters
-        from mcp.client.sse import sse_client
-        from mcp.client.stdio import stdio_client
-        from mcp.client.streamable_http import streamablehttp_client
         """Connect to an MCP server and retrieve the available tools."""
-        # Save parameters
+        from mcp import ClientSession
         self._last_mcp_server_name = mcp_server_name
         self._last_mcp_server = mcp_server
 
@@ -337,55 +340,81 @@ class MCPClient:
                 url = mcp_server.get('url')
                 sse_read_timeout = mcp_server.get('sse_read_timeout', 300)
                 logger.info(f'{mcp_server_name} sse_read_timeout: {sse_read_timeout}s')
+
                 if mcp_server.get('type', 'sse') == 'streamable-http':
-                    # streamable-http mode
-                    """streamable-http mode mcp example:
-                    {"mcpServers": {
-                            "streamable-mcp-server": {
-                            "type": "streamable-http",
-                            "url":"http://0.0.0.0:8000/mcp"
-                            }
-                        }
-                    }
-                    """
+                    import mcp.client.streamable_http as streamable_http
+
                     headers = mcp_server.get('headers', {})
-                    self._streams_context = streamablehttp_client(
-                        url=url, headers=headers, sse_read_timeout=datetime.timedelta(seconds=sse_read_timeout))
-                    read_stream, write_stream, get_session_id = await self.exit_stack.enter_async_context(
-                        self._streams_context)
-                    self._session_context = ClientSession(read_stream, write_stream)
+                    modern_client = getattr(streamable_http, 'streamable_http_client', None)
+
+                    if modern_client is not None:
+                        http_client_factory = streamable_http.create_mcp_http_client
+                        http_module = getattr(streamable_http, 'httpx2', None)
+                        if http_module is None:
+                            http_module = streamable_http.httpx
+
+                        timeout = http_module.Timeout(30, read=sse_read_timeout)
+                        http_client = http_client_factory(headers=headers, timeout=timeout)
+                        await self.exit_stack.enter_async_context(http_client)
+
+                        self._streams_context = modern_client(
+                            url=url,
+                            http_client=http_client,
+                        )
+                    else:
+                        legacy_client = streamable_http.streamablehttp_client
+                        self._streams_context = legacy_client(
+                            url=url,
+                            headers=headers,
+                            sse_read_timeout=datetime.timedelta(seconds=sse_read_timeout),
+                        )
+
+                    streams = await self.exit_stack.enter_async_context(self._streams_context)
+                    self._session_context = ClientSession(streams[0], streams[1])
                     self.session = await self.exit_stack.enter_async_context(self._session_context)
+
                 else:
-                    # sse mode
+                    from mcp.client.sse import sse_client
+
                     headers = mcp_server.get('headers', {'Accept': 'text/event-stream'})
-                    self._streams_context = sse_client(url, headers, sse_read_timeout=sse_read_timeout)
+                    self._streams_context = sse_client(
+                        url,
+                        headers,
+                        sse_read_timeout=sse_read_timeout,
+                    )
                     streams = await self.exit_stack.enter_async_context(self._streams_context)
                     self._session_context = ClientSession(*streams)
                     self.session = await self.exit_stack.enter_async_context(self._session_context)
+
             else:
-                server_params = StdioServerParameters(command=mcp_server['command'],
-                                                      args=mcp_server['args'],
-                                                      env=mcp_server.get('env', None))
+                from mcp import StdioServerParameters
+                from mcp.client.stdio import stdio_client
+
+                server_params = StdioServerParameters(
+                    command=mcp_server['command'],
+                    args=mcp_server['args'],
+                    env=mcp_server.get('env', None),
+                )
                 stdio_transport = await self.exit_stack.enter_async_context(stdio_client(server_params))
                 self.stdio, self.write = stdio_transport
                 self.session = await self.exit_stack.enter_async_context(ClientSession(self.stdio, self.write))
-                logger.info(
-                    f'Initializing a MCP stdio_client, if this takes forever, please check the config of this mcp server: {mcp_server_name}'
-                )
+                logger.info(f'Initializing a MCP stdio_client, if this takes forever, '
+                            f'please check the config of this mcp server: {mcp_server_name}')
 
             await self.session.initialize()
             list_tools = await self.session.list_tools()
             self.tools = list_tools.tools
+
             try:
-                list_resources = await self.session.list_resources()  # Check if the server has resources
+                list_resources = await self.session.list_resources()
                 if list_resources.resources:
                     self.resources = True
             except Exception:
-                # logger.info(f"No list resources: {e}")
                 pass
+
         except Exception as e:
             logger.warning(f'Failed in connecting to MCP server: {e}')
-            raise e
+            raise
 
     async def reconnect(self):
         # Create a new MCPClient and connect

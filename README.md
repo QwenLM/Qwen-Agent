@@ -232,6 +232,44 @@ brew install uv git sqlite3
 winget install --id=astral-sh.uv -e
 winget install git.git sqlite.sqlite
 ```
+
+### Web Notebook MCP Example
+
+For a grounded webpage learning example with inline source citations, see [assistant_mcp_web_notebook.py](./examples/assistant_mcp_web_notebook.py).
+
+This example uses the external [Web Notebook MCP server](https://github.com/EthYusuf/web-notebook-mcp) to extract webpage content, retrieve relevant passages, and answer questions with source-grounded citations.
+
+**Setup:**
+
+1. Clone the Web Notebook MCP repository next to Qwen-Agent:
+
+   ```bash
+   git clone https://github.com/EthYusuf/web-notebook-mcp.git ../web-notebook-mcp
+   ```
+
+2. Install the external server dependencies:
+
+   ```powershell
+   python -m venv ..\web-notebook-mcp\.venv
+   ..\web-notebook-mcp\.venv\Scripts\python.exe -m pip install -r ..\web-notebook-mcp\requirements.txt
+   ```
+
+3. Install Qwen-Agent with MCP support:
+
+   ```bash
+   pip install -e ".[mcp]"
+   ```
+
+4. Set your DashScope API key and run:
+
+   ```powershell
+   $env:WEB_NOTEBOOK_PYTHON = (Resolve-Path ..\web-notebook-mcp\.venv\Scripts\python.exe).Path
+   $env:DASHSCOPE_API_KEY = "your-api-key"
+   python .\examples\assistant_mcp_web_notebook.py
+   ```
+
+If the Web Notebook MCP server is not located next to Qwen-Agent, set `WEB_NOTEBOOK_SERVER` to the absolute path of its `server.py` file.
+
 ## Do you have function calling (aka tool calling)?
 
 Yes. The LLM classes provide [function calling](https://github.com/QwenLM/Qwen-Agent/blob/main/examples/function_calling.py). Additionally, some Agent classes also are built upon the function calling capability, e.g., FnCallAgent and ReActChat.
