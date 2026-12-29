@@ -220,8 +220,13 @@ def read_text_from_file(path: str) -> str:
     except UnicodeDecodeError:
         print_traceback(is_error=False)
         from charset_normalizer import from_path
-        results = from_path(path)
-        file_content = str(results.best())
+        best_match = from_path(path).best()
+        if best_match is None:
+            # No encoding could be detected (e.g. a binary file). Don't return the string 'None' as the content.
+            with open(path, 'r', encoding='utf-8', errors='replace') as file:
+                file_content = file.read()
+        else:
+            file_content = str(best_match)
     return file_content
 
 
