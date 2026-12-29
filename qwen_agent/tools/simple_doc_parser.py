@@ -56,6 +56,10 @@ class DocParserError(Exception):
 PARAGRAPH_SPLIT_SYMBOL = '\n'
 
 
+def _escape_md_table_cell(text: str) -> str:
+    return text.replace('\\', '\\\\').replace('|', '\\|').replace('\r\n', '<br>').replace('\n', '<br>').replace('\v', '<br>')
+
+
 def parse_word(docx_path: str, extract_image: bool = False):
     if extract_image:
         raise ValueError('Currently, extracting images is not supported!')
@@ -69,7 +73,7 @@ def parse_word(docx_path: str, extract_image: bool = False):
     for table in doc.tables:
         tbl = []
         for row in table.rows:
-            tbl.append('|' + '|'.join([cell.text for cell in row.cells]) + '|')
+            tbl.append('|' + '|'.join([_escape_md_table_cell(cell.text) for cell in row.cells]) + '|')
         tbl = '\n'.join(tbl)
         content.append({'table': tbl})
 
@@ -106,7 +110,7 @@ def parse_ppt(path: str, extract_image: bool = False):
             if shape.has_table:
                 tbl = []
                 for row_number, row in enumerate(shape.table.rows):
-                    tbl.append('|' + '|'.join([cell.text for cell in row.cells]) + '|')
+                    tbl.append('|' + '|'.join([_escape_md_table_cell(cell.text) for cell in row.cells]) + '|')
                 tbl = '\n'.join(tbl)
                 page['content'].append({'table': tbl})
         doc.append(page)
