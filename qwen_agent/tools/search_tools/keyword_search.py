@@ -12,8 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import functools
 import re
 import string
+import threading
 from typing import List, Tuple
 
 import json5
@@ -129,6 +131,20 @@ def tokenize_and_filter(input_text: str) -> str:
     return filtered_tokens
 
 
+_thread_local = threading.local()
+
+
+@functools.lru_cache(maxsize=65536)
+def _stem_word(word: str) -> str:
+    # Stemming is pure Python and dominated the cost of tokenizing every chunk on every query,
+    # while the vocabulary is small and repetitive. Snowball stemmers are stateful, so use one per thread.
+    stemmer = getattr(_thread_local, 'stemmer', None)
+    if stemmer is None:
+        import snowballstemmer
+        stemmer = _thread_local.stemmer = snowballstemmer.stemmer('english')
+    return stemmer.stemWord(word)
+
+
 def string_tokenizer(text: str) -> List[str]:
     text = text.lower().strip()
     if has_chinese_chars(text):
@@ -151,9 +167,7 @@ def string_tokenizer(text: str) -> List[str]:
         else:
             _wordlist_res.append(word)
 
-    import snowballstemmer
-    stemmer = snowballstemmer.stemmer('english')
-    return stemmer.stemWords(_wordlist_res)
+    return [_stem_word(word) for word in _wordlist_res]
 
 
 def split_text_into_keywords(text: str) -> List[str]:
