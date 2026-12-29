@@ -18,6 +18,7 @@ from typing import Dict, Iterator, List, Literal, Optional, Union
 from qwen_agent import Agent
 from qwen_agent.llm import BaseChatModel
 from qwen_agent.llm.schema import DEFAULT_SYSTEM_MESSAGE, FUNCTION, Message
+from qwen_agent.log import logger
 from qwen_agent.memory import Memory
 from qwen_agent.settings import MAX_LLM_CALL_PER_RUN
 from qwen_agent.tools import BaseTool
@@ -25,7 +26,15 @@ from qwen_agent.utils.utils import extract_files_from_messages
 
 
 class FnCallAgent(Agent):
-    """This is a widely applicable function call agent integrated with llm and tool use ability."""
+    """This is a widely applicable function call agent integrated with llm and tool use ability.
+
+    Pass on_termination=callback to run or run_nonstream to receive one reason
+    when the iterator is fully consumed. 'completed' means the model returned
+    an answer without tool calls. 'max_llm_calls_after_tool' means tool results
+    are available but no final answer was generated. 'max_llm_calls_no_output'
+    means the budget expired without any messages (including a zero budget).
+    Exhaustion logs a warning and leaves the partial transcript unchanged.
+    """
 
     def __init__(self,
                  function_list: Optional[List[Union[str, Dict, BaseTool]]] = None,
@@ -72,11 +81,9 @@ class FnCallAgent(Agent):
 
     def _run(self, messages: List[Message], lang: Literal['en', 'zh'] = 'en', **kwargs) -> Iterator[List[Message]]:
         messages = copy.deepcopy(messages)
-        num_llm_calls_available = MAX_LLM_CALL_PER_RUN
+        on_termination = kwargs.pop('on_termination', None)
         response = []
-        while True and num_llm_calls_available > 0:
-            num_llm_calls_available -= 1
-
+        for _ in range(MAX_LLM_CALL_PER_RUN):
             extra_generate_cfg = {'lang': lang}
             if kwargs.get('seed') is not None:
                 extra_generate_cfg['seed'] = kwargs['seed']
@@ -104,8 +111,17 @@ class FnCallAgent(Agent):
                         yield response
                         used_any_tool = True
                 if not used_any_tool:
+                    reason = 'completed'
                     break
-        yield response
+        else:
+            reason = 'max_llm_calls_after_tool' if response else 'max_llm_calls_no_output'
+            logger.warning('FnCallAgent exhausted its LLM call budget (%s): %s', MAX_LLM_CALL_PER_RUN, reason)
+
+        if on_termination is not None:
+            on_termination(reason)
+        # Non-empty responses have already been streamed.
+        if not response:
+            yield response
 
     def _call_tool(self, tool_name: str, tool_args: Union[str, dict] = '{}', **kwargs) -> str:
         if tool_name not in self.function_map:
