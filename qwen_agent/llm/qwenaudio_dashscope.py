@@ -25,6 +25,10 @@ class QwenAudioChatAtDS(QwenVLChatAtDS):
     def support_multimodal_input(self) -> bool:
         return True
 
+    @property
+    def support_audio_input(self) -> bool:
+        return True
+
     def __init__(self, cfg: Optional[Dict] = None):
         super().__init__(cfg)
         self.model = self.model or 'qwen-audio-turbo-latest'
