@@ -16,6 +16,7 @@ import json
 import os
 import random
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Optional, OrderedDict, Tuple, Union
 import requests
 
@@ -32,6 +33,7 @@ from qwen_agent.utils.utils import extract_images_from_messages
 SERPAPI_IMAGE_SEARCH_KEY = os.getenv('SERPAPI_IMAGE_SEARCH_KEY', '')
 QWEN_IMAGE_SEARCH_MAX_RETRY_TIMES = int(os.getenv('QWEN_IMAGE_SEARCH_MAX_RETRY_TIMES', '3'))
 SERPAPI_URL = 'https://serpapi.com/search.json'
+SERPAPI_TIMEOUT = 60  # seconds
 
 _orig_getaddrinfo = socket.getaddrinfo
 
@@ -95,10 +97,19 @@ def serper_search(image_url: str, check_accessibility: bool = True, max_retry: i
         start_time = time.perf_counter()
         response = None
         try:
-            response = requests.get(SERPAPI_URL, params=payload)
+            response = requests.get(SERPAPI_URL, params=payload, timeout=SERPAPI_TIMEOUT)
             response.raise_for_status() 
             json_response = response.json()
             items_data = json_response.get('image_results', []) + json_response.get('inline_images', [])
+            accessibility: Dict[str, bool] = {}
+            if check_accessibility:
+                # Check all candidate URLs concurrently: a sequential check costs up to `timeout` per dead link.
+                candidates = [
+                    item_data.get('original', item_data.get('thumbnail'))
+                    for item_data in items_data
+                    if isinstance(item_data, dict)
+                ]
+                accessibility = check_image_urls_accessibility(candidates)
             results: Dict[str, ImageResult] = OrderedDict()
             for item_data in items_data:
                 try:
@@ -117,8 +128,7 @@ def serper_search(image_url: str, check_accessibility: bool = True, max_retry: i
                         logger.debug(f"Duplicate image found: {image.imgurl}, skipping")
                     else:
                         if check_accessibility:
-                            _, is_accessible = check_image_url_accessibility(image.imgurl)
-                            if is_accessible:
+                            if accessibility.get(image.imgurl):
                                 results[image.imgurl] = image
                         else:
                             results[image.imgurl] = image
@@ -195,6 +205,22 @@ def check_image_url_accessibility(url: str, timeout: int = 10) -> Tuple[str, boo
     except Exception as e:
         logger.debug(f"Image URL not accessible: {url}, error: {e}")
         return url, False
+
+
+def check_image_urls_accessibility(urls: List[Optional[str]],
+                                   timeout: int = 10,
+                                   max_workers: int = 16) -> Dict[str, bool]:
+    """
+    Check the accessibility of many image URLs concurrently.
+
+    Returns:
+        A dict mapping each distinct non-empty URL to whether it is accessible.
+    """
+    urls = list(dict.fromkeys(url for url in urls if url and isinstance(url, str)))
+    if not urls:
+        return {}
+    with ThreadPoolExecutor(max_workers=min(max_workers, len(urls))) as executor:
+        return dict(executor.map(lambda url: check_image_url_accessibility(url, timeout=timeout), urls))
 
 
 if __name__ == '__main__':
