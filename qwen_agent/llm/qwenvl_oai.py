@@ -50,11 +50,9 @@ class QwenVLChatAtOAI(TextChatAtOAI):
                 if t in ['image', 'video', 'audio']:
                     if isinstance(v, str):
                         v = conv_multimodel_value(t, v)
-                    if isinstance(v, list):
-                        new_v = []
-                        for _v in v:
-                            new_v.append(conv_multimodel_value(t, _v))
-                        v = new_v
+                    if t == 'video' and isinstance(v, list):
+                        # A video list contains individual image frames, not video files.
+                        v = [conv_multimodel_value('image', frame) for frame in v]
                     if isinstance(v, dict):
                         v['data'] = conv_multimodel_value(t, v['data'])
 
