@@ -147,13 +147,21 @@ class BaseSearch(BaseTool):
             content = parser.split_doc_to_chunk(new_doc, path=url)
             return Record(url=url, raw=content, title='')
 
+        # Ranking and retrieval key chunks by URL. Keep existing records' URLs
+        # and allocate fallback IDs beyond the range of positional IDs.
+        reserved_urls = {doc.url for doc in docs if isinstance(doc, Record)}
+        next_id = len(docs)
         new_docs = []
         all_tokens = 0
         for i, doc in enumerate(docs):
             if isinstance(doc, str):
                 doc = [doc]  # Doc with one page
             if isinstance(doc, list):
-                doc = format_input_doc(doc, f'doc_{str(i)}')
+                url = f'doc_{i}'
+                while url in reserved_urls:
+                    url = f'doc_{next_id}'
+                    next_id += 1
+                doc = format_input_doc(doc, url)
 
             if isinstance(doc, Record):
                 new_docs.append(doc)
