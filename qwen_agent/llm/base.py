@@ -416,7 +416,9 @@ class BaseChatModel(ABC):
         if functions:
             generate_cfg['tools'] = functions
         if stream:
-            return self._chat_stream(messages=messages, delta_stream=False, generate_cfg=generate_cfg)
+            return retry_model_service_iterator(
+                lambda: self._chat_stream(messages=messages, delta_stream=False, generate_cfg=generate_cfg),
+                max_retries=self.max_retries)
 
     @staticmethod
     def _conv_qwen_agent_messages_to_oai(messages: List[Union[Message, Dict]]):
