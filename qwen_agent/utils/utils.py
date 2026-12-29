@@ -128,9 +128,7 @@ def get_basename_from_url(path_or_url: str) -> str:
 
 
 def is_http_url(path_or_url: str) -> bool:
-    if path_or_url.startswith('https://') or path_or_url.startswith('http://'):
-        return True
-    return False
+    return path_or_url.lower().startswith(('https://', 'http://'))
 
 
 def is_image(path_or_url: str) -> bool:
