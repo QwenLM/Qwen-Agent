@@ -126,7 +126,10 @@ def parse_txt(path: str):
 
 def df_to_md(df) -> str:
 
-    def replace_long_dashes(text):
+    def format_cell(cell, is_separator):
+        text = ' ' + cell.strip() + ' ' if cell else ''
+        if not is_separator:
+            return text
         if text.replace('-', '').replace(':', '').strip():
             return text
         pattern = r'-{6,}'
@@ -140,9 +143,9 @@ def df_to_md(df) -> str:
     md_table = tabulate(df, headers='keys', tablefmt='pipe', showindex=False)
 
     md_table = '\n'.join([
-        '|'.join(replace_long_dashes(' ' + cell.strip() + ' ' if cell else '')
+        '|'.join(format_cell(cell, i == 1)
                  for cell in row.split('|'))
-        for row in md_table.split('\n')
+        for i, row in enumerate(md_table.split('\n'))
     ])
     return md_table
 
