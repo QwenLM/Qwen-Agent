@@ -208,9 +208,15 @@ def get_database_dir(database_dir: Optional[Path] = None) -> Path:
 # Data Loading Utilities
 # ----------------------
 
-def load_restaurant_index(csv_path: str) -> Dict[str, Dict[str, Any]]:
-    """Load restaurant index from CSV file."""
-    index: Dict[str, Dict[str, Any]] = {}
+def load_restaurant_index(csv_path: str) -> Dict[str, List[Dict[str, Any]]]:
+    """
+    Load restaurant index from CSV file.
+
+    Returns:
+        Dictionary with restaurant_name as key, list of restaurant records as value.
+        (A restaurant may have one row per query point, with different prices or business hours)
+    """
+    index: Dict[str, List[Dict[str, Any]]] = {}
     path_obj = Path(csv_path)
     if not path_obj.exists():
         # If file doesn't exist, return empty index; upper layer checks will provide failure reason
@@ -222,15 +228,37 @@ def load_restaurant_index(csv_path: str) -> Dict[str, Dict[str, Any]]:
                 name = (row.get("restaurant_name") or "").strip()
                 if not name:
                     continue
-                index[name] = {
+                index.setdefault(name, []).append({
                     "price_per_person": row.get("price_per_person"),
                     "opening_time": row.get("opening_time"),
                     "closing_time": row.get("closing_time"),
-                }
+                })
     except Exception as e:
         # If loading fails, return empty index; upper layer checks will provide failure reason
         return {}
     return index
+
+
+def round_price(value: Any) -> Optional[int]:
+    """Round a price to the nearest integer, return None if it is missing or cannot be parsed."""
+    try:
+        return int(round(float(value)))
+    except Exception:
+        return None
+
+
+def match_restaurant_records(records: List[Dict[str, Any]], cost: Any) -> List[Dict[str, Any]]:
+    """
+    Get the records of one restaurant whose price matches the plan cost, so that price and business hours
+    are validated against the same database row.
+
+    Falls back to all records if no price matches: the wrong price is already reported by validated_meals
+    and should not cause a second failure in the business hours check.
+    """
+    plan_price = round_price(cost)
+    if plan_price is None:
+        return records
+    return [r for r in records if round_price(r.get("price_per_person")) == plan_price] or records
 
 
 def load_hotel_index(csv_path: str) -> Dict[str, Dict[str, Any]]:

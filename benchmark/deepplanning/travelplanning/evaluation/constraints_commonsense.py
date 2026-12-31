@@ -113,6 +113,9 @@ from .utils import (
     load_locations_index,
     load_flights_index,
     load_trains_index,
+    # Restaurant record utilities
+    round_price,
+    match_restaurant_records,
     # Location utilities
     extract_city_from_location,
     resolve_name_coords,
@@ -369,7 +372,7 @@ def check_attractions_from_search(daily_plans: List[Dict[str, Any]], attractions
     return True, None
 
 
-def check_meals_from_search(daily_plans: List[Dict[str, Any]], restaurants_index: Dict[str, Dict[str, Any]]) -> Tuple[bool, Optional[str]]:
+def check_meals_from_search(daily_plans: List[Dict[str, Any]], restaurants_index: Dict[str, List[Dict[str, Any]]]) -> Tuple[bool, Optional[str]]:
     """Check if all meals are from search results and prices match."""
     if not restaurants_index:
         return False, "Restaurant database failed to load or is empty"
@@ -384,20 +387,18 @@ def check_meals_from_search(daily_plans: List[Dict[str, Any]], restaurants_index
             not_found.append(name or "<empty>")
             continue
 
-        price_str = restaurants_index[name].get("price_per_person")
-        if not price_str:
+        # A restaurant may have several records with different prices, the plan may use any one of them
+        db_prices = {round_price(record.get("price_per_person")) for record in restaurants_index[name]} - {None}
+        if not db_prices:
+            # No usable database price, skip price consistency check
             continue
-        try:
-            price_num = float(str(price_str))
-            price_rounded = int(round(price_num))
-            if isinstance(cost_val, (int, float)):
-                if int(round(float(cost_val))) != price_rounded:
-                    cost_mismatch.append(f"{name}: plan has {cost_val} ≠ database {price_rounded}")
-            else:
-                cost_mismatch.append(f"{name}: plan missing valid cost")
-        except Exception:
-            # Unable to parse database price, skip price consistency check
-            pass
+        if not isinstance(cost_val, (int, float)):
+            cost_mismatch.append(f"{name}: plan missing valid cost")
+            continue
+        plan_price = round_price(cost_val)
+        if plan_price is not None and plan_price not in db_prices:
+            expected = " or ".join(str(price) for price in sorted(db_prices))
+            cost_mismatch.append(f"{name}: plan has {cost_val} ≠ database {expected}")
 
     if not_found:
         return False, f"Restaurants not in database: {sorted(set(not_found))}"
@@ -1085,7 +1086,7 @@ def check_attractions_in_opening_hours(daily_plans: List[Dict[str, Any]], attrac
     return True, None
 
 
-def check_meals_in_business_hours(daily_plans: List[Dict[str, Any]], restaurants_index: Dict[str, Dict[str, Any]]) -> Tuple[bool, Optional[str]]:
+def check_meals_in_business_hours(daily_plans: List[Dict[str, Any]], restaurants_index: Dict[str, List[Dict[str, Any]]]) -> Tuple[bool, Optional[str]]:
     """Check if meals are scheduled within restaurant business hours."""
     if not restaurants_index:
         return False, "Restaurant database failed to load or is empty"
@@ -1093,29 +1094,35 @@ def check_meals_in_business_hours(daily_plans: List[Dict[str, Any]], restaurants
     out_of_hours: List[str] = []
     missing_slot: List[str] = []
 
-    for act, _details, name in iter_meal_acts(daily_plans):
+    for act, details, name in iter_meal_acts(daily_plans):
         if not name or name not in restaurants_index:
             # Name not in database, handled by source validation, skip here
             continue
 
         slot = act.get("time_slot")
         slot_start, slot_end = parse_time_slot(slot)
-        open_str = (restaurants_index[name].get("opening_time") or "").strip()
-        close_str = (restaurants_index[name].get("closing_time") or "").strip()
-        open_t = parse_time_hhmm(open_str)
-        close_t = parse_time_hhmm(close_str)
 
         # If time_slot is missing, record as error
         if not slot_start or not slot_end:
             missing_slot.append(name)
             continue
 
+        # Only use the hours of records matching the plan cost, so price and hours come from the same record
+        business_hours = {}
+        for record in match_restaurant_records(restaurants_index[name], details.get("cost")):
+            open_str = (record.get("opening_time") or "").strip()
+            close_str = (record.get("closing_time") or "").strip()
+            open_t = parse_time_hhmm(open_str)
+            close_t = parse_time_hhmm(close_str)
+            if open_t and close_t:
+                business_hours[f"{open_str}-{close_str}"] = (open_t, close_t)
+
         # If business hours are missing, skip this restaurant's check
-        if not open_t or not close_t:
+        if not business_hours:
             continue
 
-        if not is_within_business_hours(slot_start, slot_end, open_t, close_t):
-            out_of_hours.append(f"{name}({slot} not within {open_str}-{close_str})")
+        if not any(is_within_business_hours(slot_start, slot_end, *hours) for hours in business_hours.values()):
+            out_of_hours.append(f"{name}({slot} not within {' or '.join(sorted(business_hours))})")
 
     if missing_slot:
         return False, f"Missing time_slot: {sorted(set(missing_slot))}"
