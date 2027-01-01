@@ -26,7 +26,30 @@ from qwen_agent.settings import (DEFAULT_MAX_REF_TOKEN, DEFAULT_PARSER_PAGE_SIZE
                                  DEFAULT_RAG_SEARCHERS)
 from qwen_agent.tools import BaseTool
 from qwen_agent.tools.simple_doc_parser import PARSER_SUPPORTED_FILE_TYPES
+from qwen_agent.utils.tokenization_qwen import count_tokens
 from qwen_agent.utils.utils import extract_files_from_messages, extract_text_from_message, get_file_type
+
+
+def _keygen_history(messages: List[Message], budget: int) -> List[Message]:
+    """Collect recent question/answer turns within a text token budget."""
+    history, turn = [], []
+    for msg in reversed(messages):
+        if msg.role not in (USER, ASSISTANT) or msg.function_call:
+            continue
+        text = extract_text_from_message(msg, add_upload_info=False)
+        budget -= count_tokens(text)
+        if budget < 0:
+            break
+        # Never send a reply without its question or join two unrelated turns.
+        if msg.role == USER and (not text or not turn):
+            break
+        if not text:
+            continue
+        turn.append(Message(msg.role, text))
+        if msg.role == USER:
+            history.extend(turn)
+            turn = []
+    return history[::-1]
 
 
 class Memory(Agent):
@@ -49,15 +72,19 @@ class Memory(Agent):
                 'max_ref_token': 4000,
                 'parser_page_size': 500,
                 'rag_keygen_strategy': 'SplitQueryThenGenKeyword',
+                'rag_keygen_history_tokens': 0,
                 'rag_searchers': ['keyword_search', 'front_page_search']
               }
-              And the above is the default settings.
+              Set rag_keygen_history_tokens to a positive token budget to share recent user and
+              assistant text with the keyword model for follow-up questions. By default only the
+              current question is sent. This does not change the document token budget.
         """
         self.cfg = rag_cfg or {}
         self.max_ref_token: int = self.cfg.get('max_ref_token', DEFAULT_MAX_REF_TOKEN)
         self.parser_page_size: int = self.cfg.get('parser_page_size', DEFAULT_PARSER_PAGE_SIZE)
         self.rag_searchers = self.cfg.get('rag_searchers', DEFAULT_RAG_SEARCHERS)
         self.rag_keygen_strategy = self.cfg.get('rag_keygen_strategy', DEFAULT_RAG_KEYGEN_STRATEGY)
+        self.rag_keygen_history_tokens = self.cfg.get('rag_keygen_history_tokens', 0)
         if not llm:
             # There is no suitable model available for keygen
             self.rag_keygen_strategy = 'none'
@@ -99,7 +126,7 @@ class Memory(Agent):
             yield [Message(role=ASSISTANT, content='', name='memory')]
         else:
             query = ''
-            # Only retrieval content according to the last user query if exists
+            # Keep the current question as the retrieval query even when keygen sees earlier turns.
             if messages and messages[-1].role == USER:
                 query = extract_text_from_message(messages[-1], add_upload_info=False)
 
@@ -109,7 +136,10 @@ class Memory(Agent):
                 module = import_module(module_name)
                 cls = getattr(module, self.rag_keygen_strategy)
                 keygen = cls(llm=self.llm)
-                response = keygen.run([Message(USER, query)], files=rag_files)
+                history = []
+                if self.rag_keygen_history_tokens > 0:
+                    history = _keygen_history(messages[:-1], self.rag_keygen_history_tokens)
+                response = keygen.run(history + [Message(USER, query)], files=rag_files)
                 last = None
                 for last in response:
                     continue

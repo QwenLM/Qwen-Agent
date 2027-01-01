@@ -21,6 +21,7 @@ from qwen_agent.llm.schema import CONTENT, DEFAULT_SYSTEM_MESSAGE, Message
 from qwen_agent.settings import DEFAULT_MAX_INPUT_TOKENS
 from qwen_agent.tools import BaseTool
 from qwen_agent.utils.tokenization_qwen import count_tokens, tokenizer
+from qwen_agent.utils.utils import extract_text_from_message
 
 
 class GenKeywordWithKnowledge(GenKeyword):
@@ -69,14 +70,14 @@ Keywords:
              **kwargs) -> Iterator[List[Message]]:
         messages = copy.deepcopy(messages)
         files = files or []
-        available_token = DEFAULT_MAX_INPUT_TOKENS - count_tokens(f'{self.PROMPT_TEMPLATE[lang]}') - count_tokens(
-            messages[-1][CONTENT]) - 100
+        message_tokens = sum(count_tokens(extract_text_from_message(m, add_upload_info=False)) for m in messages)
+        available_token = DEFAULT_MAX_INPUT_TOKENS - count_tokens(self.PROMPT_TEMPLATE[lang]) - message_tokens - 100
 
         voc = self._call_tool(
             'extract_doc_vocabulary',
             {'files': files},
         )
-        available_voc = tokenizer.truncate(voc, max_token=available_token)
+        available_voc = tokenizer.truncate(voc, max_token=max(0, available_token))
 
         messages[-1][CONTENT] = self.PROMPT_TEMPLATE[lang].format(ref_doc=available_voc,
                                                                   user_request=messages[-1][CONTENT])
