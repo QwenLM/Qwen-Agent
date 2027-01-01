@@ -52,7 +52,7 @@ class SplitQueryThenGenKeyword(Agent):
         except Exception:
             query = query
         rsp = []
-        for rsp in self.keygen.run([Message(USER, query)]):
+        for rsp in self.keygen.run(messages[:-1] + [Message(USER, query)]):
             yield rsp
 
         if rsp:
