@@ -12,14 +12,19 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import ast
 import copy
 import datetime
 import io
 import os
 import pickle
+import re
+import shutil
+import signal
+import tempfile
 import traceback
 from concurrent.futures import TimeoutError
-from contextlib import redirect_stdout
+from contextlib import contextmanager, redirect_stdout
 from functools import partial
 from typing import Any, Dict, List, Optional, Union
 
@@ -30,29 +35,162 @@ from tqdm import tqdm
 from qwen_agent.tools.base import BaseTool
 from qwen_agent.utils.utils import extract_code
 
+_BLOCKED_MODULES = frozenset({'subprocess', 'pty', 'commands'})
+_BLOCKED_OS_CALLS = frozenset({
+    'system',
+    'popen',
+    'spawnl',
+    'spawnle',
+    'spawnlp',
+    'spawnlpe',
+    'spawnv',
+    'spawnve',
+    'spawnvp',
+    'spawnvpe',
+    'posix_spawn',
+    'posix_spawnp',
+    'execl',
+    'execle',
+    'execlp',
+    'execlpe',
+    'execv',
+    'execve',
+    'execvp',
+    'execvpe',
+    'fork',
+    'forkpty',
+})
+_SENSITIVE_ENV_NAMES = frozenset({
+    'DASHSCOPE_API_KEY',
+    'OPENAI_API_KEY',
+    'ANTHROPIC_API_KEY',
+    'GOOGLE_API_KEY',
+    'GEMINI_API_KEY',
+    'HF_TOKEN',
+    'HUGGING_FACE_HUB_TOKEN',
+    'MODELSCOPE_API_TOKEN',
+})
+_SENSITIVE_ENV_RE = re.compile(
+    r'(?:^|_)(?:API_KEY|SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL|ACCESS_KEY)S?$',
+    re.IGNORECASE,
+)
+
+
+def _is_sensitive_env_key(key: str) -> bool:
+    return key.upper() in _SENSITIVE_ENV_NAMES or bool(_SENSITIVE_ENV_RE.search(key))
+
+
+def _check_unsafe_code(code_piece: str) -> None:
+    """Best-effort AST and regex guard against interactive prompts and OS command execution.
+
+    Note: This is not a security sandbox boundary; untrusted multi-tenant code
+    must be executed inside an isolated OS container or VM.
+    """
+    if regex.search(r'(\s|^)?input\(', code_piece) or regex.search(r'(\s|^)?os\.system\(', code_piece):
+        raise RuntimeError('Blocked unsafe call in GenericRuntime.')
+
+    try:
+        tree = ast.parse(code_piece)
+    except SyntaxError:
+        return
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name.split('.')[0] in _BLOCKED_MODULES:
+                    raise RuntimeError(f'Blocked import `{alias.name}` in GenericRuntime.')
+        elif isinstance(node, ast.ImportFrom):
+            if node.module and node.module.split('.')[0] in _BLOCKED_MODULES:
+                raise RuntimeError(f'Blocked import `{node.module}` in GenericRuntime.')
+        elif isinstance(node, ast.Call):
+            func = node.func
+            if isinstance(func, ast.Name):
+                if func.id == 'input':
+                    raise RuntimeError('Blocked `input()` in GenericRuntime.')
+                if func.id == '__import__' and node.args:
+                    arg0 = node.args[0]
+                    if isinstance(arg0, ast.Constant) and isinstance(arg0.value, str):
+                        if arg0.value.split('.')[0] in _BLOCKED_MODULES:
+                            raise RuntimeError(f'Blocked `__import__({arg0.value!r})` in GenericRuntime.')
+                if func.id == 'getattr' and len(node.args) >= 2:
+                    arg1 = node.args[1]
+                    if isinstance(arg1, ast.Constant) and arg1.value in _BLOCKED_OS_CALLS:
+                        raise RuntimeError(f'Blocked `getattr(..., {arg1.value!r})` in GenericRuntime.')
+            elif isinstance(func, ast.Attribute):
+                if func.attr in _BLOCKED_OS_CALLS:
+                    raise RuntimeError(f'Blocked `.{func.attr}()` call in GenericRuntime.')
+                if func.attr == 'import_module' and node.args:
+                    arg0 = node.args[0]
+                    if isinstance(arg0, ast.Constant) and isinstance(arg0.value, str):
+                        if arg0.value.split('.')[0] in _BLOCKED_MODULES:
+                            raise RuntimeError(f'Blocked `import_module({arg0.value!r})` in GenericRuntime.')
+
+
+@contextmanager
+def _isolated_execution_context(isolate_workdir: bool = True, scrub_env: bool = True):
+    old_cwd = os.getcwd()
+    old_tempdir = tempfile.tempdir
+    saved_env = dict(os.environ)
+    tmpdir = tempfile.mkdtemp(prefix='qwen_pyexec_') if isolate_workdir else None
+    try:
+        if scrub_env:
+            for key in list(os.environ.keys()):
+                if _is_sensitive_env_key(key):
+                    os.environ.pop(key, None)
+        if tmpdir is not None:
+            for env_key in ('TMPDIR', 'TEMP', 'TMP'):
+                os.environ[env_key] = tmpdir
+            tempfile.tempdir = tmpdir
+            os.chdir(tmpdir)
+        yield
+    finally:
+        try:
+            os.chdir(old_cwd)
+        except OSError:
+            pass
+        tempfile.tempdir = old_tempdir
+        os.environ.clear()
+        os.environ.update(saved_env)
+        if tmpdir is not None:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
 
 class GenericRuntime:
+    """In-process Python execution runtime (not an OS/container security sandbox)."""
+
     GLOBAL_DICT = {}
     LOCAL_DICT = None
     HEADERS = []
 
     def __init__(self):
+        self._injected_vars: Dict[str, Any] = {}
+        self.reset()
+
+    def reset(self) -> None:
         self._global_vars = copy.copy(self.GLOBAL_DICT)
+        self._global_vars.update(copy.copy(self._injected_vars))
         self._local_vars = copy.copy(self.LOCAL_DICT) if self.LOCAL_DICT else None
 
         for c in self.HEADERS:
             self.exec_code(c)
 
+    def clone(self) -> 'GenericRuntime':
+        cloned = type(self)()
+        if self._injected_vars:
+            cloned.inject(copy.copy(self._injected_vars))
+        return cloned
+
     def exec_code(self, code_piece: str) -> None:
-        if regex.search(r'(\s|^)?input\(', code_piece) or regex.search(r'(\s|^)?os.system\(', code_piece):
-            raise RuntimeError()
+        _check_unsafe_code(code_piece)
         exec(code_piece, self._global_vars)
 
     def eval_code(self, expr: str) -> Any:
+        _check_unsafe_code(expr)
         return eval(expr, self._global_vars)
 
     def inject(self, var_dict: Dict[str, Any]) -> None:
         for k, v in var_dict.items():
+            self._injected_vars[k] = v
             self._global_vars[k] = v
 
     @property
@@ -61,12 +199,15 @@ class GenericRuntime:
 
 
 class DateRuntime(GenericRuntime):
-    import dateutil.relativedelta
-    GLOBAL_DICT = {
-        'datetime': datetime.datetime,
-        'timedelta': dateutil.relativedelta.relativedelta,
-        'relativedelta': dateutil.relativedelta.relativedelta
-    }
+    try:
+        import dateutil.relativedelta as _relativedelta
+        GLOBAL_DICT = {
+            'datetime': datetime.datetime,
+            'timedelta': _relativedelta.relativedelta,
+            'relativedelta': _relativedelta.relativedelta,
+        }
+    except ImportError:
+        GLOBAL_DICT = {'datetime': datetime.datetime}
 
 
 class CustomDict(dict):
@@ -92,6 +233,13 @@ def _check_deps_for_python_executor():
             'Please install the required dependencies by running: pip install "qwen-agent[python_executor]"') from e
 
 
+def _run_with_timeout(timeout_length: Optional[int], fn, *args):
+    if timeout_length and hasattr(signal, 'SIGALRM'):
+        from timeout_decorator import timeout
+        return timeout(timeout_length)(fn)(*args)
+    return fn(*args)
+
+
 # @register_tool('python_executor')  # Do not register this tool by default because it is dangerous.
 class PythonExecutor(BaseTool):
     name = 'python_executor'
@@ -109,8 +257,6 @@ class PythonExecutor(BaseTool):
 
     def __init__(self, cfg: Optional[Dict] = None):
         _check_deps_for_python_executor()
-        import multiprocess
-        from multiprocess import Pool
         super().__init__(cfg)
 
         runtime: Optional[Any] = self.cfg.get('runtime', None)
@@ -123,8 +269,10 @@ class PythonExecutor(BaseTool):
         self.answer_symbol = get_answer_symbol
         self.answer_expr = get_answer_expr
         self.get_answer_from_stdout = get_answer_from_stdout
-        self.pool = Pool(multiprocess.cpu_count())
         self.timeout_length = timeout_length
+        self.isolate_workdir: bool = self.cfg.get('isolate_workdir', True)
+        self.isolate_runtime: bool = self.cfg.get('isolate_runtime', True)
+        self.scrub_env: bool = self.cfg.get('scrub_env', True)
 
     def call(self, params: Union[str, dict], **kwargs) -> list:
         try:
@@ -153,24 +301,34 @@ class PythonExecutor(BaseTool):
         answer_symbol=None,
         answer_expr=None,
         timeout_length=20,
+        isolate_workdir=True,
+        isolate_runtime=True,
+        scrub_env=True,
     ):
-        from timeout_decorator import timeout
         try:
-            if get_answer_from_stdout:
-                program_io = io.StringIO()
-                with redirect_stdout(program_io):
-                    timeout(timeout_length)(runtime.exec_code)('\n'.join(code))
-                program_io.seek(0)
-                result = program_io.read()
-            elif answer_symbol:
-                timeout(timeout_length)(runtime.exec_code)('\n'.join(code))
-                result = runtime._global_vars[answer_symbol]
-            elif answer_expr:
-                timeout(timeout_length)(runtime.exec_code)('\n'.join(code))
-                result = timeout(timeout_length)(runtime.eval_code)(answer_expr)
+            if runtime is None:
+                active_runtime = GenericRuntime()
+            elif isolate_runtime and hasattr(runtime, 'clone'):
+                active_runtime = runtime.clone()
             else:
-                timeout(timeout_length)(runtime.exec_code)('\n'.join(code[:-1]))
-                result = timeout(timeout_length)(runtime.eval_code)(code[-1])
+                active_runtime = runtime
+
+            with _isolated_execution_context(isolate_workdir=isolate_workdir, scrub_env=scrub_env):
+                if get_answer_from_stdout:
+                    program_io = io.StringIO()
+                    with redirect_stdout(program_io):
+                        _run_with_timeout(timeout_length, active_runtime.exec_code, '\n'.join(code))
+                    program_io.seek(0)
+                    result = program_io.read()
+                elif answer_symbol:
+                    _run_with_timeout(timeout_length, active_runtime.exec_code, '\n'.join(code))
+                    result = active_runtime._global_vars[answer_symbol]
+                elif answer_expr:
+                    _run_with_timeout(timeout_length, active_runtime.exec_code, '\n'.join(code))
+                    result = _run_with_timeout(timeout_length, active_runtime.eval_code, answer_expr)
+                else:
+                    _run_with_timeout(timeout_length, active_runtime.exec_code, '\n'.join(code[:-1]))
+                    result = _run_with_timeout(timeout_length, active_runtime.eval_code, code[-1])
             report = 'Done'
             str(result)
             pickle.dumps(result)  # serialization check
@@ -199,7 +357,10 @@ class PythonExecutor(BaseTool):
                 runtime=self.runtime,
                 answer_symbol=self.answer_symbol,
                 answer_expr=self.answer_expr,
-                timeout_length=self.timeout_length,  # this timeout not work
+                timeout_length=self.timeout_length,
+                isolate_workdir=self.isolate_workdir,
+                isolate_runtime=self.isolate_runtime,
+                scrub_env=self.scrub_env,
             )
             future = pool.map(executor, all_code_snippets, timeout=self.timeout_length)
             iterator = future.result()
@@ -242,7 +403,7 @@ def _test():
         print("Hello world!")
         """]
 
-    executor = PythonExecutor(get_answer_from_stdout=True)
+    executor = PythonExecutor({'get_answer_from_stdout': True})
     predictions = executor.apply(batch_code[0])
     print(predictions)
 
